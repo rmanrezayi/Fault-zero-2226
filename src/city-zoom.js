@@ -1,6 +1,7 @@
 (() => {
   "use strict";
   const FZ = window.FZ = window.FZ || {};
+  const D2R = Math.PI / 180;
 
   const lon2tile = (lon, z) => ((lon + 180) / 360) * Math.pow(2, z);
   const lat2tile = (lat, z) => {
@@ -13,7 +14,7 @@
     return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
   };
 
-  // Real capital coordinates for accurate city dive (never drops into empty desert!)
+  // Real capital coordinates for accurate city dive
   FZ.CAP_COORDS = {
     IRN: [51.389, 35.689], TUR: [32.859, 39.933], DEU: [11.582, 48.135],
     USA: [-104.990, 39.739], CHN: [108.940, 34.341], RUS: [37.617, 55.755],
@@ -30,9 +31,16 @@
   };
 
   FZ.initCityZoom = function(state, callbacks) {
+    const { COUNTRIES, BLOCKS, PLATE_MASKS } = window.FZ_DATA;
     const layer = document.getElementById("cityZoomLayer");
     const canvas = document.getElementById("cityCanvas");
     const ctx = canvas.getContext("2d", { alpha: false });
+
+    // Index countries by tectonic plate for fast per-plate rendering
+    const countriesByPlate = {};
+    for (const c of COUNTRIES) {
+      (countriesByPlate[c.b] = countriesByPlate[c.b] || []).push(c);
+    }
 
     const tileCache = new Map();
     const TILE_SIZE = 256;
@@ -40,8 +48,9 @@
     const MAX_CITY_ZOOM = 18.4;
 
     let cLng = 51.389, cLat = 35.689, cZoom = 6.0;
-    let targetDive = null; // Smooth Google-Earth zoom animation { sLng, sLat, sZ, eLng, eLat, eZ, t0, dur }
+    let targetDive = null;
     let activeCountry = null;
+    let activeBlockId = "middle_east";
     let nightTheme = true;
     let W = 0, H = 0;
 
@@ -74,7 +83,6 @@
           entry.failed = true;
         }
       };
-      // 100% Free OpenStreetMap standard tiles (ZERO API KEY, z=5..18 shows countries -> provinces -> cities -> streets -> buildings!)
       entry.img.src = `https://tile.openstreetmap.org/${z}/${wx}/${y}.png`;
       if (tileCache.size > 420) {
         const firstKey = tileCache.keys().next().value;
@@ -84,19 +92,15 @@
       return entry;
     }
 
-    // Pre-warm tiles around a coordinate before handoff so zoom-in is instant!
     function prewarm(lng, lat, z) {
       const zi = Math.max(5, Math.min(16, Math.round(z)));
       const tx = Math.floor(lon2tile(lng, zi));
       const ty = Math.floor(lat2tile(lat, zi));
       for (let dx = -1; dx <= 1; dx++) {
-        for (let dy = -1; dy <= 1; dy++) {
-          getTile(zi, tx + dx, ty + dy, true);
-        }
+        for (let dy = -1; dy <= 1; dy++) getTile(zi, tx + dx, ty + dy, true);
       }
     }
 
-    // Draw parent tile cropped smoothly while child tile is still loading (Google Earth progressive refinement!)
     function drawParentFallback(zInt, tx, ty, px, py, ts) {
       for (let dz = 1; dz <= 4; dz++) {
         const pz = zInt - dz;
@@ -109,15 +113,37 @@
           const subX = ((tx % scale) + scale) % scale;
           const subY = ((ty % scale) + scale) % scale;
           const srcW = TILE_SIZE / scale;
-          ctx.drawImage(
-            pEntry.img,
-            subX * srcW, subY * srcW, srcW, srcW,
-            px, py, ts + 0.6, ts + 0.6
-          );
+          ctx.drawImage(pEntry.img, subX * srcW, subY * srcW, srcW, srcW, px, py, ts + 0.6, ts + 0.6);
           return true;
         }
       }
       return false;
+    }
+
+    // Build a Canvas2D Path2D of the dissolved tectonic plate in current Mercator screen space
+    function buildRingsPath(rings, zInt, cxTile, cyTile, ts) {
+      const path = new Path2D();
+      const halfW = W * 0.5, halfH = H * 0.5;
+      for (let ri = 0; ri < rings.length; ri++) {
+        const ring = rings[ri];
+        if (ring.length < 3) continue;
+        for (let i = 0; i < ring.length; i++) {
+          const sx = halfW + (lon2tile(ring[i][0], zInt) - cxTile) * ts;
+          const sy = halfH + (lat2tile(ring[i][1], zInt) - cyTile) * ts;
+          if (i === 0) path.moveTo(sx, sy);
+          else path.lineTo(sx, sy);
+        }
+        path.closePath();
+      }
+      return path;
+    }
+
+    // Visual plate rotation: matches 3D globe drifted rotation at z=5.4, smoothly levels to 0° by z=10.5 so streets read upright!
+    function getViewRotRad() {
+      const blk = BLOCKS[activeBlockId];
+      if (!blk || state.driftP <= 0.01) return 0;
+      const t = Math.max(0, Math.min(1, (10.5 - cZoom) / 4.5));
+      return -blk.rot * state.driftP * t * D2R;
     }
 
     function getTacticalNodes(country) {
@@ -141,9 +167,10 @@
         : zInt >= 15 ? "خیابان‌ها و محلات"
         : zInt >= 12 ? "بافت کلان‌شهر"
         : zInt >= 9  ? "سطح استان و جاده‌ها"
-        : "سطح کشور و مرزها";
-      const prof = activeCountry ? callbacks.getProfile(activeCountry) : { name: "زمین ۲۲۲۶" };
-      document.getElementById("cityChipTitle").textContent = `🏙️ ${prof.name} — ${scaleTxt}`;
+        : "قطعهٔ جداشدهٔ ۲۲۲۶";
+      const blkLabel = BLOCKS[activeBlockId]?.label || "قطعه تکتونیکی";
+      const prof = activeCountry ? callbacks.getProfile(activeCountry) : { name: blkLabel };
+      document.getElementById("cityChipTitle").textContent = `🏝️ ${prof.name} — ${scaleTxt}`;
       document.getElementById("cityZoomVal").textContent = `زوم ${cZoom.toFixed(1)}/18`;
     }
 
@@ -165,18 +192,91 @@
         const ts = TILE_SIZE * scaleFactor;
         const cxTile = lon2tile(cLng, zInt);
         const cyTile = lat2tile(cLat, zInt);
+        const viewRot = getViewRotRad();
 
-        ctx.fillStyle = nightTheme ? "#091826" : "#dce6ec";
+        // 1. DEEP 2226 OCEAN BACKGROUND (EXACT match to the 3D globe ocean — separated continents float here!)
+        const ocGrad = ctx.createRadialGradient(W * 0.35, H * 0.32, Math.min(W, H) * 0.08, W * 0.5, H * 0.5, Math.max(W, H) * 0.88);
+        if (nightTheme) {
+          ocGrad.addColorStop(0, "#104c72");
+          ocGrad.addColorStop(0.55, "#072642");
+          ocGrad.addColorStop(1, "#031020");
+        } else {
+          ocGrad.addColorStop(0, "#2474a8");
+          ocGrad.addColorStop(0.6, "#144b78");
+          ocGrad.addColorStop(1, "#0b2c4a");
+        }
+        ctx.fillStyle = ocGrad;
         ctx.fillRect(0, 0, W, H);
 
-        const halfCols = Math.ceil(W / (2 * ts)) + 1;
-        const halfRows = Math.ceil(H / (2 * ts)) + 1;
+        // Subtle nautical ocean wave/grid lines
+        ctx.save();
+        ctx.strokeStyle = "rgba(110,210,235,0.07)";
+        ctx.lineWidth = 1;
+        const gridStep = 64 * scaleFactor;
+        const gxOff = ((-cxTile * ts) % gridStep + gridStep) % gridStep;
+        const gyOff = ((-cyTile * ts) % gridStep + gridStep) % gridStep;
+        ctx.beginPath();
+        for (let x = gxOff; x < W; x += gridStep) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
+        for (let y = gyOff; y < H; y += gridStep) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
+        ctx.stroke();
+        ctx.restore();
+
+        // Apply exact tectonic plate orientation around screen center (zero twist at globe handoff!)
+        ctx.save();
+        if (Math.abs(viewRot) > 0.0005) {
+          ctx.translate(W * 0.5, H * 0.5);
+          ctx.rotate(viewRot);
+          ctx.translate(-W * 0.5, -H * 0.5);
+        }
+
+        // 2. BUILD DISSOLVED TECTONIC PLATE MASK (ONLY the countries on this separated plate!)
+        const maskRings = PLATE_MASKS[activeBlockId] || [];
+        const platePath = buildRingsPath(maskRings, zInt, cxTile, cyTile, ts);
+
+        // 3. GLOWING TURQUOISE CONTINENTAL SHELF AROUND THE RUPTURED PLATE COASTLINE
+        ctx.save();
+        ctx.lineJoin = "round";
+        ctx.strokeStyle = "rgba(56,195,215,0.34)";
+        ctx.lineWidth = Math.min(18, Math.max(6, 7 * (cZoom / 5.5)));
+        ctx.stroke(platePath);
+        ctx.strokeStyle = "rgba(120,232,240,0.52)";
+        ctx.lineWidth = 2.0;
+        ctx.stroke(platePath);
+        ctx.restore();
+
+        // 4. CLIP STRICTLY TO THE SEPARATED TECTONIC PLATE!
+        //    Outside this mask (where other continents used to sit in 2026) stays 100% OPEN OCEAN!
+        ctx.save();
+        ctx.clip(platePath);
+
+        // 4a. Base 2226 Country Colors (matches 3D globe 1:1 while zooming in & while OSM tiles load!)
+        const plateCountries = countriesByPlate[activeBlockId] || [];
+        const blk = BLOCKS[activeBlockId];
+        const baseCol = blk ? `rgb(${blk.c22[0]},${blk.c22[1]},${blk.c22[2]})` : "#6b5c42";
+        const osmAlpha = Math.max(0.28, Math.min(0.96, (cZoom - 4.8) / 2.6));
+
+        if (osmAlpha < 0.95) {
+          for (const c of plateCountries) {
+            const cPath = buildRingsPath(c.r, zInt, cxTile, cyTile, ts);
+            const isMine = c.id === state.homeId;
+            const isScanned = state.scanned.has(c.id);
+            ctx.fillStyle = isMine ? "#2b9e63" : (isScanned ? "#6c3fa8" : baseCol);
+            ctx.fill(cPath);
+          }
+        }
+
+        // 4b. REAL OPENSTREETMAP TILES (z=5..18: provinces -> highways -> cities -> streets -> buildings)
+        //     STRICTLY MASKED INSIDE THE SEPARATED TECTONIC PLATE!
+        // Extra margin when rotated so corners stay covered
+        const padPx = Math.abs(viewRot) > 0.01 ? Math.hypot(W, H) * 0.14 : 0;
+        const halfCols = Math.ceil((W * 0.5 + padPx) / ts) + 1;
+        const halfRows = Math.ceil((H * 0.5 + padPx) / ts) + 1;
         const baseX = Math.floor(cxTile), baseY = Math.floor(cyTile);
 
         ctx.save();
+        ctx.globalAlpha = osmAlpha;
         if (nightTheme) {
-          // Crisp, readable tactical dark-atlas palette (roads, coastlines, parks & buildings clearly visible!)
-          ctx.filter = "invert(88%) hue-rotate(192deg) saturate(1.30) brightness(1.08) contrast(1.06)";
+          ctx.filter = "invert(88%) hue-rotate(192deg) saturate(1.28) brightness(1.06) contrast(1.06)";
         }
         for (let dx = -halfCols; dx <= halfCols; dx++) {
           for (let dy = -halfRows; dy <= halfRows; dy++) {
@@ -193,15 +293,36 @@
         }
         ctx.restore();
 
-        // Subtle atmospheric edge vignette in night mode
-        if (nightTheme) {
-          const vig = ctx.createRadialGradient(W * 0.5, H * 0.5, Math.min(W, H) * 0.36, W * 0.5, H * 0.5, Math.max(W, H) * 0.75);
-          vig.addColorStop(0, "rgba(0,0,0,0)");
-          vig.addColorStop(1, "rgba(2,10,20,0.42)");
-          ctx.fillStyle = vig; ctx.fillRect(0, 0, W, H);
+        // 4c. Subtle Country Borders & Home-Country Tint INSIDE the plate (fades gently at street level z>=12)
+        const borderFade = Math.max(0, Math.min(1, (12.5 - cZoom) / 4.5));
+        if (borderFade > 0.03) {
+          for (const c of plateCountries) {
+            const cPath = buildRingsPath(c.r, zInt, cxTile, cyTile, ts);
+            const isMine = c.id === state.homeId;
+            const isScanned = state.scanned.has(c.id);
+            if (isMine) {
+              ctx.fillStyle = `rgba(43,158,99,${(0.22 * borderFade).toFixed(2)})`;
+              ctx.fill(cPath);
+              ctx.strokeStyle = `rgba(134,239,172,${(0.85 * borderFade).toFixed(2)})`;
+              ctx.lineWidth = 2.2;
+              ctx.stroke(cPath);
+            } else if (isScanned) {
+              ctx.fillStyle = `rgba(108,63,168,${(0.22 * borderFade).toFixed(2)})`;
+              ctx.fill(cPath);
+              ctx.strokeStyle = `rgba(216,180,254,${(0.75 * borderFade).toFixed(2)})`;
+              ctx.lineWidth = 1.6;
+              ctx.stroke(cPath);
+            } else {
+              ctx.strokeStyle = `rgba(215,245,235,${(0.32 * borderFade).toFixed(2)})`;
+              ctx.lineWidth = 1.0;
+              ctx.stroke(cPath);
+            }
+          }
         }
 
-        // Draw 2226 Tactical Infrastructure Nodes when zoomed into metro/city level (z >= 10.5)
+        ctx.restore(); // END PLATE CLIP MASK
+
+        // 5. 2226 TACTICAL INFRASTRUCTURE NODES (appear when zoomed into metro/city level z >= 10.5)
         if (cZoom >= 10.5) {
           const nodes = getTacticalNodes(activeCountry);
           const nodeAlpha = Math.min(1, (cZoom - 10.5) / 1.5);
@@ -214,7 +335,7 @@
             if (sx < -40 || sx > W + 40 || sy < -40 || sy > H + 40) continue;
 
             ctx.beginPath(); ctx.arc(sx, sy, 16, 0, Math.PI * 2);
-            ctx.fillStyle = "rgba(5,18,32,0.90)"; ctx.fill();
+            ctx.fillStyle = "rgba(5,18,32,0.92)"; ctx.fill();
             ctx.strokeStyle = n.col; ctx.lineWidth = 2.2; ctx.stroke();
             ctx.font = "14px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
             ctx.fillText(n.icon, sx, sy + 1);
@@ -225,35 +346,40 @@
           }
           ctx.restore();
         }
+
+        ctx.restore(); // END VIEW ROTATION
       }
       requestAnimationFrame(renderCity);
     }
     requestAnimationFrame(renderCity);
+
+    // Helper to un-rotate screen offset when plate is rotated
+    function screenDeltaToMapDelta(dx, dy) {
+      const r = -getViewRotRad();
+      const c = Math.cos(r), s = Math.sin(r);
+      return [dx * c - dy * s, dx * s + dy * c];
+    }
 
     // Smooth Pan & Cursor-Centered Zoom (just like Google Earth!)
     const pts = new Map();
     let drag = null, pinch = null;
 
     function zoomAroundScreenPoint(screenX, screenY, newZ) {
+      const [mdx, mdy] = screenDeltaToMapDelta(screenX - W * 0.5, screenY - H * 0.5);
       const zInt = Math.max(5, Math.min(18, Math.floor(cZoom)));
       const oldTs = TILE_SIZE * Math.pow(2, cZoom - zInt);
       const oldCx = lon2tile(cLng, zInt);
       const oldCy = lat2tile(cLat, zInt);
-      // World coordinate under cursor BEFORE zoom
-      const cursorTileX = oldCx + (screenX - W * 0.5) / oldTs;
-      const cursorTileY = oldCy + (screenY - H * 0.5) / oldTs;
-      const cursorLng = tile2lon(cursorTileX, zInt);
-      const cursorLat = tile2lat(cursorTileY, zInt);
+      const cursorLng = tile2lon(oldCx + mdx / oldTs, zInt);
+      const cursorLat = tile2lat(oldCy + mdy / oldTs, zInt);
 
       cZoom = Math.min(MAX_CITY_ZOOM, newZ);
 
-      // Keep cursorLng/cursorLat pinned right under screenX/screenY AFTER zoom!
+      const [nmdx, nmdy] = screenDeltaToMapDelta(screenX - W * 0.5, screenY - H * 0.5);
       const nzInt = Math.max(5, Math.min(18, Math.floor(cZoom)));
       const newTs = TILE_SIZE * Math.pow(2, cZoom - nzInt);
-      const newCurX = lon2tile(cursorLng, nzInt);
-      const newCurY = lat2tile(cursorLat, nzInt);
-      cLng = tile2lon(newCurX - (screenX - W * 0.5) / newTs, nzInt);
-      cLat = Math.max(-82, Math.min(82, tile2lat(newCurY - (screenY - H * 0.5) / newTs, nzInt)));
+      cLng = tile2lon(lon2tile(cursorLng, nzInt) - nmdx / newTs, nzInt);
+      cLat = Math.max(-82, Math.min(82, tile2lat(lat2tile(cursorLat, nzInt) - nmdy / newTs, nzInt)));
       updateCityChip();
     }
 
@@ -281,10 +407,11 @@
         if (nextZ < MIN_EXIT_ZOOM) exitToMatchingGlobe();
         else zoomAroundScreenPoint(mx, my, nextZ);
       } else if (drag && drag.id === e.pointerId) {
+        const [mdx, mdy] = screenDeltaToMapDelta(e.clientX - drag.sx, e.clientY - drag.sy);
         const zInt = Math.max(5, Math.min(18, Math.floor(cZoom)));
         const ts = TILE_SIZE * Math.pow(2, cZoom - zInt);
-        cLng = tile2lon(lon2tile(drag.lng, zInt) - (e.clientX - drag.sx) / ts, zInt);
-        cLat = Math.max(-82, Math.min(82, tile2lat(lat2tile(drag.lat, zInt) - (e.clientY - drag.sy) / ts, zInt)));
+        cLng = tile2lon(lon2tile(drag.lng, zInt) - mdx / ts, zInt);
+        cLat = Math.max(-82, Math.min(82, tile2lat(lat2tile(drag.lat, zInt) - mdy / ts, zInt)));
       }
     });
 
@@ -324,15 +451,14 @@
     }
     document.getElementById("exitCityBtn").onclick = () => exitToMatchingGlobe(true);
 
-    // Smooth entry: if smoothDive=true (button click), gently dive from z=6.0 -> targetZoom!
-    // If smoothDive=false (wheel scroll from globe), enter at EXACT matched z_merc with ZERO jump!
     function enter(country, realLng, realLat, initialZoom = 5.5, smoothDive = false, diveTargetZoom = 15.2) {
       activeCountry = country;
+      activeBlockId = country ? country.b : "middle_east";
       cLng = realLng;
       cLat = realLat;
       cZoom = Math.max(MIN_EXIT_ZOOM + 0.05, Math.min(MAX_CITY_ZOOM, initialZoom));
       targetDive = smoothDive
-        ? { sLng: realLng, sLat: realLat, sZ: Math.max(6.2, cZoom), eLng: realLng, eLat: realLat, eZ: diveTargetZoom, t0: performance.now(), dur: 1350 }
+        ? { sLng: realLng, sLat: realLat, sZ: Math.max(6.0, cZoom), eLng: realLng, eLat: realLat, eZ: diveTargetZoom, t0: performance.now(), dur: 1350 }
         : null;
       state.cityMode = true;
       layer.classList.add("active");
@@ -346,7 +472,6 @@
       state.cityMode = false;
       layer.style.opacity = "0";
       layer.classList.remove("active");
-      // Return to exact drifted position & matched scale on the 3D globe!
       if (activeCountry) {
         const drifted = FZ.driftedLngLat(cLng, cLat, activeCountry.b, state.driftP);
         state.camLng = drifted[0];

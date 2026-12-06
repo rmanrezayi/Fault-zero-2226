@@ -230,12 +230,14 @@
     resize();
     window.addEventListener("resize", resize);
 
-    // Exact scale bridge between 3D globe radius and Web Mercator tile zoom
-    function getEquivMercatorZoom(zVal = state.zoom) {
-      return Math.log2((2 * Math.PI * BASE_R * zVal) / 256);
+    // Exact 1:1 pixel-scale bridge between 3D orthographic globe and Web Mercator tile zoom at camLat
+    function getEquivMercatorZoom(zVal = state.zoom, latDeg = state.camLat) {
+      const cosLat = Math.max(0.25, Math.cos(latDeg * D2R));
+      return Math.log2((2 * Math.PI * BASE_R * zVal * cosLat) / 256);
     }
-    function getGlobeZoomForMercator(zMerc) {
-      return (256 * Math.pow(2, zMerc)) / (2 * Math.PI * BASE_R);
+    function getGlobeZoomForMercator(zMerc, latDeg = state.camLat) {
+      const cosLat = Math.max(0.25, Math.cos(latDeg * D2R));
+      return (256 * Math.pow(2, zMerc)) / (2 * Math.PI * BASE_R * cosLat);
     }
 
     // Build camera rotation matrix C from (camLng, camLat) ONCE per frame

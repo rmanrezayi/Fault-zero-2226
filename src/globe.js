@@ -40,6 +40,11 @@
 
   // Rigid spherical rotation matrix for a tectonic plate at drift progress p in [0, 1]
   // Guaranteed tear-free across poles & ±180°, and exact inverse is simply its transpose!
+  FZ.llToXYZ = llToXYZ;
+  FZ.xyzToLL = xyzToLL;
+  FZ.mul3 = mul3;
+  FZ.applyMat = applyMat;
+  FZ.applyMatT = applyMatT;
   const ID3 = [1,0,0, 0,1,0, 0,0,1];
   const plateCache = { p: -1, mats: {} };
 
@@ -431,23 +436,36 @@
       return null;
     }
 
+    function findNearestDriftedCountry(lng, lat) {
+      const [tx, ty, tz] = llToXYZ(lng, lat);
+      let best = null, bestDot = -2;
+      for (let i = 0; i < compiledCountries.length; i++) {
+        const cc = compiledCountries[i];
+        const M = FZ.getPlateMatrix(cc.b, state.driftP);
+        const dx = M[0]*cc.cux + M[1]*cc.cuy + M[2]*cc.cuz;
+        const dy = M[3]*cc.cux + M[4]*cc.cuy + M[5]*cc.cuz;
+        const dz = M[6]*cc.cux + M[7]*cc.cuy + M[8]*cc.cuz;
+        const dot = dx*tx + dy*ty + dz*tz;
+        if (dot > bestDot) { bestDot = dot; best = cc.raw; }
+      }
+      return best;
+    }
+
     // ===================== CONTINUOUS GOOGLE-EARTH-STYLE ZOOM BRIDGE =====================
     let lastPrewarmT = 0;
     function handleZoomProgress(now) {
       if (state.phase !== "playing" || state.cityMode) return;
       const zMerc = getEquivMercatorZoom(state.zoom);
-      // Pre-warm real OSM tiles starting around z=4.5 so transition is INSTANT with zero blank screen!
       if (zMerc >= 4.4 && now - lastPrewarmT > 250) {
         lastPrewarmT = now;
-        const centerHit = findCountryAtScreen(CX, CY) || state.selectedCountry || COUNTRIES.find(x => x.id === state.homeId);
+        const centerHit = findCountryAtScreen(CX, CY) || findNearestDriftedCountry(state.camLng, state.camLat);
         if (centerHit && callbacks.prewarmCityTiles) {
           const realLL = FZ.undriftLngLat(state.camLng, state.camLat, centerHit.b, state.driftP);
           callbacks.prewarmCityTiles(realLL[0], realLL[1], Math.max(5, Math.round(zMerc)));
         }
       }
-      // Seamless handoff right at z_merc = 5.45 (EXACT 1:1 scale match, ZERO jump!)
-      if (zMerc >= 5.45) {
-        const centerHit = findCountryAtScreen(CX, CY) || state.selectedCountry || COUNTRIES.find(x => x.id === state.homeId);
+      if (zMerc >= 5.35) {
+        const centerHit = findCountryAtScreen(CX, CY) || findNearestDriftedCountry(state.camLng, state.camLat);
         if (centerHit) {
           const realLL = FZ.undriftLngLat(state.camLng, state.camLat, centerHit.b, state.driftP);
           callbacks.enterCityZoom(centerHit, realLL[0], realLL[1], zMerc, false);

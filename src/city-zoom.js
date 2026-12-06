@@ -14,6 +14,10 @@
     return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
   };
 
+  function transpose3(M) {
+    return [M[0],M[3],M[6], M[1],M[4],M[7], M[2],M[5],M[8]];
+  }
+
   // Real capital coordinates for accurate city dive
   FZ.CAP_COORDS = {
     IRN: [51.389, 35.689], TUR: [32.859, 39.933], DEU: [11.582, 48.135],
@@ -36,15 +40,49 @@
     const canvas = document.getElementById("cityCanvas");
     const ctx = canvas.getContext("2d", { alpha: false });
 
-    // Index countries by tectonic plate for fast per-plate rendering
+    // Index countries by tectonic plate & pre-compile unit 3D rings for fast neighbor projection
     const countriesByPlate = {};
     for (const c of COUNTRIES) {
       (countriesByPlate[c.b] = countriesByPlate[c.b] || []).push(c);
     }
 
+    // Cache for neighboring separated plates transformed into activeBlockId's 2226 local frame
+    let relCache = { activeId: null, driftP: -1, plates: [] };
+    function getRelativeNeighborPlates() {
+      if (state.driftP <= 0.001) return [];
+      if (relCache.activeId === activeBlockId && Math.abs(relCache.driftP - state.driftP) < 1e-4) {
+        return relCache.plates;
+      }
+      const P_actT = transpose3(FZ.getPlateMatrix(activeBlockId, state.driftP));
+      const out = [];
+      for (const bid in BLOCKS) {
+        if (bid === activeBlockId) continue;
+        const R_rel = FZ.mul3(P_actT, FZ.getPlateMatrix(bid, state.driftP));
+        const blk = BLOCKS[bid];
+        const clist = countriesByPlate[bid] || [];
+        const projCountries = [];
+        for (const c of clist) {
+          const rings = [];
+          for (const r of c.r) {
+            const pr = [];
+            for (let i = 0; i < r.length; i++) {
+              const [x, y, z] = FZ.llToXYZ(r[i][0], r[i][1]);
+              const [rx, ry, rz] = FZ.applyMat(R_rel, x, y, z);
+              pr.push(FZ.xyzToLL(rx, ry, rz));
+            }
+            rings.push(pr);
+          }
+          projCountries.push({ id: c.id, rings });
+        }
+        out.push({ bid, c22: blk.c22, countries: projCountries });
+      }
+      relCache = { activeId: activeBlockId, driftP: state.driftP, plates: out };
+      return out;
+    }
+
     const tileCache = new Map();
     const TILE_SIZE = 256;
-    const MIN_EXIT_ZOOM = 5.15;
+    const MIN_EXIT_ZOOM = 5.05;
     const MAX_CITY_ZOOM = 18.4;
 
     let cLng = 51.389, cLat = 35.689, cZoom = 6.0;
@@ -120,15 +158,30 @@
       return false;
     }
 
-    // Build a Canvas2D Path2D of the dissolved tectonic plate in current Mercator screen space
-    function buildRingsPath(rings, zInt, cxTile, cyTile, ts) {
+    // Build a Canvas2D Path2D in current Mercator screen space (handles antimeridian safely!)
+    function buildRingsPath(rings, zInt, cxTile, cyTile, ts, checkWrap = false) {
       const path = new Path2D();
       const halfW = W * 0.5, halfH = H * 0.5;
+      const worldPx = Math.pow(2, zInt) * ts;
       for (let ri = 0; ri < rings.length; ri++) {
         const ring = rings[ri];
         if (ring.length < 3) continue;
+        if (checkWrap) {
+          // Skip polygon if any edge jumps across ±180° antimeridian
+          let wraps = false;
+          for (let i = 1; i < ring.length; i++) {
+            if (Math.abs(ring[i][0] - ring[i - 1][0]) > 140) { wraps = true; break; }
+          }
+          if (wraps) continue;
+        }
+        // Choose nearest longitudinal wrap copy (-1, 0, +1) to screen center
+        let dx0 = (lon2tile(ring[0][0], zInt) - cxTile) * ts;
+        let wrapOff = 0;
+        if (dx0 > worldPx * 0.5) wrapOff = -worldPx;
+        else if (dx0 < -worldPx * 0.5) wrapOff = worldPx;
+
         for (let i = 0; i < ring.length; i++) {
-          const sx = halfW + (lon2tile(ring[i][0], zInt) - cxTile) * ts;
+          const sx = halfW + (lon2tile(ring[i][0], zInt) - cxTile) * ts + wrapOff;
           const sy = halfH + (lat2tile(ring[i][1], zInt) - cyTile) * ts;
           if (i === 0) path.moveTo(sx, sy);
           else path.lineTo(sx, sy);
@@ -138,12 +191,19 @@
       return path;
     }
 
-    // Visual plate rotation: matches 3D globe drifted rotation at z=5.4, smoothly levels to 0° by z=10.5 so streets read upright!
+    // Exact tangent-plane rotation at (cLng, cLat) so globe->city handoff has 0.0° jump,
+    // smoothly leveling to 0° by z=9.5 so city streets & labels read upright!
     function getViewRotRad() {
-      const blk = BLOCKS[activeBlockId];
-      if (!blk || state.driftP <= 0.01) return 0;
-      const t = Math.max(0, Math.min(1, (10.5 - cZoom) / 4.5));
-      return -blk.rot * state.driftP * t * D2R;
+      if (state.driftP <= 0.01) return 0;
+      const t = Math.max(0, Math.min(1, (9.5 - cZoom) / 4.2));
+      if (t <= 0.001) return 0;
+      const d0 = FZ.driftedLngLat(cLng, cLat, activeBlockId, state.driftP);
+      const dE = FZ.driftedLngLat(cLng + 0.5, cLat, activeBlockId, state.driftP);
+      let dLng = ((dE[0] - d0[0] + 540) % 360) - 180;
+      const dx = dLng * Math.cos(d0[1] * D2R);
+      const dy = -(dE[1] - d0[1]); // canvas Y goes down
+      const exactAngle = Math.atan2(dy, dx);
+      return exactAngle * t;
     }
 
     function getTacticalNodes(country) {
@@ -170,7 +230,7 @@
         : "قطعهٔ جداشدهٔ ۲۲۲۶";
       const blkLabel = BLOCKS[activeBlockId]?.label || "قطعه تکتونیکی";
       const prof = activeCountry ? callbacks.getProfile(activeCountry) : { name: blkLabel };
-      document.getElementById("cityChipTitle").textContent = `🏝️ ${prof.name} — ${scaleTxt}`;
+      document.getElementById("cityChipTitle").textContent = `🏝️ ${prof.name} — ${scaleTxt} (v4)`;
       document.getElementById("cityZoomVal").textContent = `زوم ${cZoom.toFixed(1)}/18`;
     }
 
@@ -194,10 +254,10 @@
         const cyTile = lat2tile(cLat, zInt);
         const viewRot = getViewRotRad();
 
-        // 1. DEEP 2226 OCEAN BACKGROUND (EXACT match to the 3D globe ocean — separated continents float here!)
+        // 1. DEEP 2226 OCEAN BACKGROUND (matches 3D globe ocean 1:1!)
         const ocGrad = ctx.createRadialGradient(W * 0.35, H * 0.32, Math.min(W, H) * 0.08, W * 0.5, H * 0.5, Math.max(W, H) * 0.88);
         if (nightTheme) {
-          ocGrad.addColorStop(0, "#104c72");
+          ocGrad.addColorStop(0, "#104a70");
           ocGrad.addColorStop(0.55, "#072642");
           ocGrad.addColorStop(1, "#031020");
         } else {
@@ -208,20 +268,6 @@
         ctx.fillStyle = ocGrad;
         ctx.fillRect(0, 0, W, H);
 
-        // Subtle nautical ocean wave/grid lines
-        ctx.save();
-        ctx.strokeStyle = "rgba(110,210,235,0.07)";
-        ctx.lineWidth = 1;
-        const gridStep = 64 * scaleFactor;
-        const gxOff = ((-cxTile * ts) % gridStep + gridStep) % gridStep;
-        const gyOff = ((-cyTile * ts) % gridStep + gridStep) % gridStep;
-        ctx.beginPath();
-        for (let x = gxOff; x < W; x += gridStep) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
-        for (let y = gyOff; y < H; y += gridStep) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
-        ctx.stroke();
-        ctx.restore();
-
-        // Apply exact tectonic plate orientation around screen center (zero twist at globe handoff!)
         ctx.save();
         if (Math.abs(viewRot) > 0.0005) {
           ctx.translate(W * 0.5, H * 0.5);
@@ -229,35 +275,58 @@
           ctx.translate(-W * 0.5, -H * 0.5);
         }
 
-        // 2. BUILD DISSOLVED TECTONIC PLATE MASK (ONLY the countries on this separated plate!)
-        const maskRings = PLATE_MASKS[activeBlockId] || [];
-        const platePath = buildRingsPath(maskRings, zInt, cxTile, cyTile, ts);
+        // 2. DRAW ALL NEIGHBORING SEPARATED PLATES IN THEIR EXACT 2226 DRIFTED POSITIONS!
+        //    (So Turkmenistan, Egypt, Greece, India NEVER jump back to 2026 — they stay across the ocean!)
+        if (cZoom < 11.5) {
+          const neighbors = getRelativeNeighborPlates();
+          for (let ni = 0; ni < neighbors.length; ni++) {
+            const np = neighbors[ni];
+            const baseCol = `rgb(${np.c22[0]},${np.c22[1]},${np.c22[2]})`;
+            for (let ci = 0; ci < np.countries.length; ci++) {
+              const nc = np.countries[ci];
+              const pPath = buildRingsPath(nc.rings, zInt, cxTile, cyTile, ts, true);
+              ctx.fillStyle = nc.id === state.homeId ? "#2b9e63" : (state.scanned.has(nc.id) ? "#6c3fa8" : baseCol);
+              ctx.fill(pPath);
+              ctx.strokeStyle = "rgba(180,235,230,0.42)";
+              ctx.lineWidth = 0.85;
+              ctx.stroke(pPath);
+            }
+          }
+        }
 
-        // 3. GLOWING TURQUOISE CONTINENTAL SHELF AROUND THE RUPTURED PLATE COASTLINE
+        // 3. BUILD EXACT DISSOLVED TECTONIC PLATE MASK FOR THE ACTIVE SEPARATED PLATE
+        const plateCountries = countriesByPlate[activeBlockId] || [];
+        let maskRings = (PLATE_MASKS && PLATE_MASKS[activeBlockId]) ? PLATE_MASKS[activeBlockId] : null;
+        if (!maskRings || !maskRings.length) {
+          maskRings = [];
+          for (const c of plateCountries) for (const r of c.r) maskRings.push(r);
+        }
+        const platePath = buildRingsPath(maskRings, zInt, cxTile, cyTile, ts, false);
+
+        // Glowing turquoise continental rift coastline around the separated plate
         ctx.save();
         ctx.lineJoin = "round";
-        ctx.strokeStyle = "rgba(56,195,215,0.34)";
-        ctx.lineWidth = Math.min(18, Math.max(6, 7 * (cZoom / 5.5)));
+        ctx.strokeStyle = "rgba(56,195,215,0.30)";
+        ctx.lineWidth = Math.min(14, Math.max(5, 6 * (cZoom / 5.5)));
         ctx.stroke(platePath);
-        ctx.strokeStyle = "rgba(120,232,240,0.52)";
-        ctx.lineWidth = 2.0;
+        ctx.strokeStyle = "rgba(130,238,242,0.58)";
+        ctx.lineWidth = 1.8;
         ctx.stroke(platePath);
         ctx.restore();
 
-        // 4. CLIP STRICTLY TO THE SEPARATED TECTONIC PLATE!
-        //    Outside this mask (where other continents used to sit in 2026) stays 100% OPEN OCEAN!
+        // 4. STRICT CLIP TO THE ACTIVE SEPARATED TECTONIC PLATE!
+        //    Real OpenStreetMap terrain/roads/cities/buildings render ONLY inside this separated landmass!
         ctx.save();
         ctx.clip(platePath);
 
-        // 4a. Base 2226 Country Colors (matches 3D globe 1:1 while zooming in & while OSM tiles load!)
-        const plateCountries = countriesByPlate[activeBlockId] || [];
+        // 4a. Base 2226 Country Fills (100% identical to 3D globe at z=5.35, fades smoothly into OSM!)
         const blk = BLOCKS[activeBlockId];
         const baseCol = blk ? `rgb(${blk.c22[0]},${blk.c22[1]},${blk.c22[2]})` : "#6b5c42";
-        const osmAlpha = Math.max(0.28, Math.min(0.96, (cZoom - 4.8) / 2.6));
+        const osmAlpha = Math.max(0.18, Math.min(0.96, (cZoom - 5.15) / 2.2));
 
         if (osmAlpha < 0.95) {
           for (const c of plateCountries) {
-            const cPath = buildRingsPath(c.r, zInt, cxTile, cyTile, ts);
+            const cPath = buildRingsPath(c.r, zInt, cxTile, cyTile, ts, false);
             const isMine = c.id === state.homeId;
             const isScanned = state.scanned.has(c.id);
             ctx.fillStyle = isMine ? "#2b9e63" : (isScanned ? "#6c3fa8" : baseCol);
@@ -265,9 +334,7 @@
           }
         }
 
-        // 4b. REAL OPENSTREETMAP TILES (z=5..18: provinces -> highways -> cities -> streets -> buildings)
-        //     STRICTLY MASKED INSIDE THE SEPARATED TECTONIC PLATE!
-        // Extra margin when rotated so corners stay covered
+        // 4b. REAL OPENSTREETMAP TILES (z=5..18) STRICTLY INSIDE THE CLIPPED PLATE
         const padPx = Math.abs(viewRot) > 0.01 ? Math.hypot(W, H) * 0.14 : 0;
         const halfCols = Math.ceil((W * 0.5 + padPx) / ts) + 1;
         const halfRows = Math.ceil((H * 0.5 + padPx) / ts) + 1;
@@ -276,7 +343,7 @@
         ctx.save();
         ctx.globalAlpha = osmAlpha;
         if (nightTheme) {
-          ctx.filter = "invert(88%) hue-rotate(192deg) saturate(1.28) brightness(1.06) contrast(1.06)";
+          ctx.filter = "invert(88%) hue-rotate(192deg) saturate(1.26) brightness(1.06) contrast(1.06)";
         }
         for (let dx = -halfCols; dx <= halfCols; dx++) {
           for (let dy = -halfRows; dy <= halfRows; dy++) {
@@ -293,34 +360,34 @@
         }
         ctx.restore();
 
-        // 4c. Subtle Country Borders & Home-Country Tint INSIDE the plate (fades gently at street level z>=12)
+        // 4c. Country Borders & Home-Country Tint INSIDE the plate (fades gently at street level)
         const borderFade = Math.max(0, Math.min(1, (12.5 - cZoom) / 4.5));
         if (borderFade > 0.03) {
           for (const c of plateCountries) {
-            const cPath = buildRingsPath(c.r, zInt, cxTile, cyTile, ts);
+            const cPath = buildRingsPath(c.r, zInt, cxTile, cyTile, ts, false);
             const isMine = c.id === state.homeId;
             const isScanned = state.scanned.has(c.id);
             if (isMine) {
-              ctx.fillStyle = `rgba(43,158,99,${(0.22 * borderFade).toFixed(2)})`;
+              ctx.fillStyle = `rgba(43,158,99,${(0.24 * borderFade).toFixed(2)})`;
               ctx.fill(cPath);
-              ctx.strokeStyle = `rgba(134,239,172,${(0.85 * borderFade).toFixed(2)})`;
-              ctx.lineWidth = 2.2;
+              ctx.strokeStyle = `rgba(134,239,172,${(0.88 * borderFade).toFixed(2)})`;
+              ctx.lineWidth = 2.0;
               ctx.stroke(cPath);
             } else if (isScanned) {
-              ctx.fillStyle = `rgba(108,63,168,${(0.22 * borderFade).toFixed(2)})`;
+              ctx.fillStyle = `rgba(108,63,168,${(0.24 * borderFade).toFixed(2)})`;
               ctx.fill(cPath);
               ctx.strokeStyle = `rgba(216,180,254,${(0.75 * borderFade).toFixed(2)})`;
               ctx.lineWidth = 1.6;
               ctx.stroke(cPath);
             } else {
-              ctx.strokeStyle = `rgba(215,245,235,${(0.32 * borderFade).toFixed(2)})`;
+              ctx.strokeStyle = `rgba(215,245,235,${(0.36 * borderFade).toFixed(2)})`;
               ctx.lineWidth = 1.0;
               ctx.stroke(cPath);
             }
           }
         }
 
-        ctx.restore(); // END PLATE CLIP MASK
+        ctx.restore(); // END ACTIVE PLATE CLIP MASK
 
         // 5. 2226 TACTICAL INFRASTRUCTURE NODES (appear when zoomed into metro/city level z >= 10.5)
         if (cZoom >= 10.5) {
@@ -353,14 +420,12 @@
     }
     requestAnimationFrame(renderCity);
 
-    // Helper to un-rotate screen offset when plate is rotated
     function screenDeltaToMapDelta(dx, dy) {
       const r = -getViewRotRad();
       const c = Math.cos(r), s = Math.sin(r);
       return [dx * c - dy * s, dx * s + dy * c];
     }
 
-    // Smooth Pan & Cursor-Centered Zoom (just like Google Earth!)
     const pts = new Map();
     let drag = null, pinch = null;
 
@@ -451,7 +516,7 @@
     }
     document.getElementById("exitCityBtn").onclick = () => exitToMatchingGlobe(true);
 
-    function enter(country, realLng, realLat, initialZoom = 5.5, smoothDive = false, diveTargetZoom = 15.2) {
+    function enter(country, realLng, realLat, initialZoom = 5.4, smoothDive = false, diveTargetZoom = 15.2) {
       activeCountry = country;
       activeBlockId = country ? country.b : "middle_east";
       cLng = realLng;

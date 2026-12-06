@@ -124,7 +124,7 @@
 
     const compiledCities = CITIES.map(ct => {
       const [x, y, z] = llToXYZ(ct[1], ct[2]);
-      return { name: ct[0], b: ct[3], tier: ct[4], flooded: ct[5], x, y, z };
+      return { name: ct[0], lng: ct[1], lat: ct[2], b: ct[3], tier: ct[4], flooded: ct[5], x, y, z };
     });
 
     // ===================== 1. STARFIELD =====================
@@ -738,7 +738,15 @@
             const sx = cx + (M[0]*ct.x + M[1]*ct.y + M[2]*ct.z) * R;
             const sy = cy - (M[3]*ct.x + M[4]*ct.y + M[5]*ct.z) * R;
             if (sx < -30 || sx > W + 30 || sy < -20 || sy > H + 20) continue;
-            ctx.fillStyle = ct.flooded ? "#38bdf8" : "#fde047";
+            const cidKey = `${ct.b}_${Math.round(ct.lng * 100)}_${Math.round(ct.lat * 100)}`;
+            const rebuiltN = (state.cityBuilds && state.cityBuilds[cidKey]) ? Object.keys(state.cityBuilds[cidKey]).length : 0;
+            if (p > 0.85 && ct.tier === 1 && rebuiltN < 6) {
+              const rp = ((now * 0.0009 + ct.lng * 0.13) % 1);
+              ctx.strokeStyle = rebuiltN >= 2 ? `rgba(56,189,248,${(1 - rp).toFixed(2)})` : `rgba(244,93,93,${(1 - rp).toFixed(2)})`;
+              ctx.lineWidth = 1.3;
+              ctx.beginPath(); ctx.arc(sx, sy, 3.5 + rp * 11, 0, Math.PI * 2); ctx.stroke();
+            }
+            ctx.fillStyle = rebuiltN >= 6 ? "#4ade80" : (ct.flooded ? "#38bdf8" : (p > 0.85 ? "#fb923c" : "#fde047"));
             ctx.beginPath(); ctx.arc(sx, sy, ct.tier === 1 ? 3.1 : 2.0, 0, Math.PI * 2); ctx.fill();
             ctx.font = ct.tier === 1 ? "800 11px Tahoma,sans-serif" : "600 9.5px Tahoma,sans-serif";
             ctx.strokeText(ct.name, sx - 6, sy);

@@ -311,6 +311,9 @@
   let globeEngine = null;
   const cityZoom = FZ.initCityZoom(state, {
     getProfile,
+    syncHud,
+    toast,
+    setCassandra,
     onExitCityZoom: (flyOut) => {
       if (globeEngine) {
         const matchedZ = Math.max(1.2, Math.min(5.0, globeEngine.getGlobeZoomForMercator(5.1)));
@@ -355,7 +358,7 @@
     closePopover();
     const pt = FZ.CAP_COORDS[c.id] || c.c;
     // Smooth Google-Earth dive: starts at country level (z=6.2) and glides into streets & buildings (z=15.4)!
-    cityZoom.enter(c, pt[0], pt[1], 6.2, true, 15.4);
+    cityZoom.enter(c, pt[0], pt[1], 6.4, true, 15.0);
   }
 
   // اتصال دکمه‌ها

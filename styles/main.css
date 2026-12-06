@@ -30,7 +30,7 @@ button{font:inherit;cursor:pointer}
 #cityCanvas:active{cursor:grabbing}
 
 .city-top-bar{
-  position:fixed;top:calc(52px + env(safe-area-inset-top,0px));left:12px;right:12px;z-index:18;
+  position:fixed;top:calc(78px + env(safe-area-inset-top,0px));left:12px;right:12px;z-index:24;
   display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
   pointer-events:none;
 }
@@ -301,4 +301,71 @@ button{font:inherit;cursor:pointer}
   #cassandraBar{font-size:9.5px;top:calc(44px + env(safe-area-inset-top,0px))}
   .dock-btn{font-size:9px;padding:6px 2px}
   .dock-btn span.ic{font-size:15px}
+}
+
+
+/* ================= نوار ساخت‌وساز و آبادانی ۲۲۲۶ (v5) ================= */
+.crisis-pill{
+  font-size:10px;font-weight:900;padding:2px 8px;border-radius:999px;
+  border:1px solid rgba(244,93,93,0.7);background:rgba(127,29,29,0.55);color:#fecaca;
+}
+.crisis-pill.warn{border-color:rgba(245,193,93,0.75);background:rgba(120,65,12,0.55);color:#fef08a}
+.crisis-pill.mid{border-color:rgba(107,228,220,0.75);background:rgba(12,74,90,0.58);color:#ccfbf1}
+.crisis-pill.good{border-color:rgba(74,222,128,0.8);background:rgba(20,83,45,0.62);color:#bbf7d0}
+.city-ctrl-btn.build-toggle{
+  background:linear-gradient(135deg,rgba(245,193,93,0.28),rgba(232,141,58,0.22));
+  border-color:rgba(245,193,93,0.75);color:#fef08a;
+}
+.city-ctrl-btn.build-toggle.on{
+  background:linear-gradient(135deg,#f5c15d,#e88d3a);color:#061624;border-color:#fff;
+}
+
+#cityBuildBar{
+  position:fixed;left:50%;bottom:calc(82px + env(safe-area-inset-bottom,0px));
+  transform:translateX(-50%);z-index:24;
+  width:min(760px,calc(100vw - 16px));
+  background:linear-gradient(145deg,rgba(10,26,42,0.94),rgba(4,13,24,0.97));
+  border:1px solid rgba(107,228,220,0.42);border-radius:18px;
+  padding:8px 10px;pointer-events:auto;
+  box-shadow:0 14px 36px rgba(0,0,0,0.72),inset 0 1px 0 rgba(255,255,255,0.18);
+  transition:opacity .2s ease,transform .2s ease;
+}
+#cityBuildBar.hidden{opacity:0;pointer-events:none;transform:translateX(-50%) translateY(14px)}
+.build-head{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
+  margin-bottom:7px;font-size:10.8px;
+}
+.build-city-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.build-city-meta strong{color:#fff;font-size:12px}
+.build-city-meta span{color:var(--gold);font-weight:700}
+.build-prog-wrap{
+  flex:1;min-width:90px;max-width:190px;height:6px;border-radius:999px;
+  background:rgba(255,255,255,0.12);overflow:hidden;border:1px solid rgba(255,255,255,0.12);
+}
+.build-prog-fill{height:100%;border-radius:999px;background:linear-gradient(90deg,#f45d5d,#f5c15d,#4ade80);transition:width .35s ease}
+.build-hint{font-size:9.8px;color:#9fd8d2}
+.build-tools{
+  display:grid;grid-template-columns:repeat(8,1fr);gap:5px;
+}
+.btool{
+  display:flex;flex-direction:column;align-items:center;gap:1.5px;
+  padding:5.5px 3px;border-radius:11px;
+  background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.16);
+  color:#e8f6f8;font-size:9.6px;font-weight:800;transition:transform .12s,border-color .15s,background .15s;
+}
+.btool .bi{font-size:15px;line-height:1.1}
+.btool small{font-size:8.6px;color:var(--gold);font-weight:700}
+.btool.clear-btn small{color:var(--good)}
+.btool.active{
+  background:rgba(107,228,220,0.22);border-color:var(--cyan);color:#fff;
+  box-shadow:0 0 12px rgba(107,228,220,0.32);transform:translateY(-1px);
+}
+.btool:active{transform:scale(0.95)}
+body.city-mode #toast{bottom:calc(188px + env(safe-area-inset-bottom,0px))}
+
+@media(max-width:680px){
+  .city-top-bar{top:calc(72px + env(safe-area-inset-top,0px))}
+  .build-tools{grid-template-columns:repeat(4,1fr)}
+  .build-hint{display:none}
+  #cityBuildBar{bottom:calc(72px + env(safe-area-inset-bottom,0px));padding:7px}
 }

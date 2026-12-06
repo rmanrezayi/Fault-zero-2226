@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
 <meta name="theme-color" content="#020810" />
 <title>گُسَلِ صفر · FAULT ZERO : 2226</title>
-<link rel="stylesheet" href="./styles/main.css?v=4" />
+<link rel="stylesheet" href="./styles/main.css?v=5" />
 </head>
 <body>
 
@@ -15,15 +15,39 @@
 <section id="cityZoomLayer">
   <canvas id="cityCanvas"></canvas>
   <div class="city-top-bar">
-    <div class="city-chip">
-      <span id="cityChipTitle">🏙️ نمای شهری</span>
+    <div class="city-chip" id="cityStatusChip">
+      <span id="cityChipTitle">🏝️ نقشه آخرالزمانی ۲۲۲۶</span>
+      <span class="crisis-pill crit" id="cityCrisisBadge">🚨 بحرانی</span>
       <small id="cityZoomVal">زوم 15/18</small>
     </div>
     <div class="city-controls">
-      <button type="button" class="city-ctrl-btn" id="cityThemeBtn">☀️ حالت روز</button>
-      <button type="button" class="city-ctrl-btn" id="cityZoomIn">＋ زوم</button>
-      <button type="button" class="city-ctrl-btn" id="cityZoomOut">－ دورتر</button>
-      <button type="button" class="city-ctrl-btn primary" id="exitCityBtn">🌍 بازگشت به کره</button>
+      <button type="button" class="city-ctrl-btn build-toggle" id="cityBuildToggle">🏗️ ساخت‌وساز</button>
+      <button type="button" class="city-ctrl-btn" id="cityThemeBtn">☀️ روز غبارآلود</button>
+      <button type="button" class="city-ctrl-btn" id="cityZoomIn">＋</button>
+      <button type="button" class="city-ctrl-btn" id="cityZoomOut">－</button>
+      <button type="button" class="city-ctrl-btn primary" id="exitCityBtn">🌍 کره</button>
+    </div>
+  </div>
+
+  <!-- نوار ساخت‌وساز و آبادانی شهرهای ۲۲۲۶ -->
+  <div id="cityBuildBar" class="hidden">
+    <div class="build-head">
+      <div class="build-city-meta">
+        <strong id="buildCityName">تهران (دژِ البرز)</strong>
+        <span id="buildRecoveryTxt">آبادانی ۱۸٪ · وضعیت بحرانی</span>
+      </div>
+      <div class="build-prog-wrap"><div class="build-prog-fill" id="buildProgFill" style="width:18%"></div></div>
+      <span class="build-hint" id="buildToolHint">ابزار انتخاب کن و روی بلوک‌های شهر کلیک کن</span>
+    </div>
+    <div class="build-tools" id="buildToolsRow">
+      <button type="button" class="btool active" data-tool="pan"><span class="bi">✋</span><span>حرکت</span><small>بررسی</small></button>
+      <button type="button" class="btool clear-btn" data-tool="clear"><span class="bi">🧹</span><span>پاکسازی</span><small>+۵ 🏛️</small></button>
+      <button type="button" class="btool" data-tool="water"><span class="bi">💧</span><span>قنات عمق</span><small>۱۵ 🏛️</small></button>
+      <button type="button" class="btool" data-tool="power"><span class="bi">⚡</span><span>ژئوترمال</span><small>۱۸ 🏛️</small></button>
+      <button type="button" class="btool" data-tool="housing"><span class="bi">🏘️</span><span>مسکن نو</span><small>۲۰ 🏛️</small></button>
+      <button type="button" class="btool" data-tool="farm"><span class="bi">🌿</span><span>گلخانه</span><small>۱۶ 🏛️</small></button>
+      <button type="button" class="btool" data-tool="defense"><span class="bi">🛡️</span><span>فارادی</span><small>۲۲ 🏛️</small></button>
+      <button type="button" class="btool" data-tool="depot"><span class="bi">🚚</span><span>کاروان</span><small>۱۲ 🏛️</small></button>
     </div>
   </div>
 </section>
@@ -149,12 +173,12 @@
 
 <div id="toast"></div>
 
-<script src="./data/world-data.js?v=4" defer></script>
-<script src="./data/rules-data.js?v=4" defer></script>
-<script src="./src/globe.js?v=4" defer></script>
-<script src="./src/city-zoom.js?v=4" defer></script>
-<script src="./src/diplomacy.js?v=4" defer></script>
-<script src="./src/disasters.js?v=4" defer></script>
-<script src="./src/main.js?v=4" defer></script>
+<script src="./data/world-data.js?v=5" defer></script>
+<script src="./data/rules-data.js?v=5" defer></script>
+<script src="./src/globe.js?v=5" defer></script>
+<script src="./src/city-zoom.js?v=5" defer></script>
+<script src="./src/diplomacy.js?v=5" defer></script>
+<script src="./src/disasters.js?v=5" defer></script>
+<script src="./src/main.js?v=5" defer></script>
 </body>
 </html>

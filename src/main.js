@@ -291,13 +291,11 @@
       state.camLng = spinLng + dL * blend;
       state.camLat = startLat * (1 - p) + targetHome[1] * p;
       state.zoom = 0.94 + Math.sin(p * Math.PI) * 0.08;
-      $("globeCanvas").classList.toggle("shake", driftP > 0.08 && driftP < 0.80);
-      state.kesslerAlpha = p < 0.56 ? 0 : Math.min(1, (p - 0.56) / 0.32);
+            state.kesslerAlpha = p < 0.56 ? 0 : Math.min(1, (p - 0.56) / 0.32);
 
       if (p < 1) requestAnimationFrame(step);
       else {
-        $("globeCanvas").classList.remove("shake");
-        $("collapseHud").classList.remove("active");
+                $("collapseHud").classList.remove("active");
         state.driftP = 1; state.kesslerAlpha = 1;
         state.phase = "playing";
         $("gameHud").classList.add("active");
@@ -309,19 +307,27 @@
     requestAnimationFrame(step);
   }
 
-  // ==================== راه‌اندازی دو موتور کره ۳D و زوم عمیق شهری ====================
+  // ==================== راه‌اندازی دو موتور کره ۳D و زوم پیوسته گوگل‌ارثی ====================
+  let globeEngine = null;
   const cityZoom = FZ.initCityZoom(state, {
     getProfile,
-    onExitCityZoom: () => { toast("🌍 بازگشت به نمای کره‌ی سه‌بعدی ۲۲۲۶"); }
+    onExitCityZoom: (flyOut) => {
+      if (globeEngine) {
+        const matchedZ = Math.max(1.2, Math.min(5.0, globeEngine.getGlobeZoomForMercator(5.1)));
+        state.zoom = matchedZ;
+        if (flyOut) flyTo(state.camLng, state.camLat, 2.2, 700);
+      }
+    }
   });
 
-  const globeEngine = FZ.initGlobeEngine(state, {
+  globeEngine = FZ.initGlobeEngine(state, {
     onCountryTap: c => openCountryPopover(c),
     onOceanTap: () => closePopover(),
     onFrame: positionPopover,
-    enterCityZoom: (country, realLng, realLat, z) => {
+    prewarmCityTiles: (lng, lat, z) => cityZoom.prewarm(lng, lat, z),
+    enterCityZoom: (country, realLng, realLat, z, smoothDive = false) => {
       closePopover();
-      cityZoom.enter(country, realLng, realLat, z);
+      cityZoom.enter(country, realLng, realLat, z, smoothDive);
     }
   });
 
@@ -347,15 +353,9 @@
   function zoomIntoCountryCity(c) {
     if (!c) c = COUNTRIES.find(x => x.id === state.homeId);
     closePopover();
-    // Use real capital coordinates if Iran/known, else country center
-    const CAP_COORDS = {
-      IRN: [51.389, 35.689], TUR: [32.859, 39.933], DEU: [11.582, 48.135],
-      USA: [-104.990, 39.739], CHN: [104.066, 30.572], RUS: [37.617, 55.755],
-      JPN: [135.768, 35.011], ETH: [38.746, 9.030], IND: [77.594, 12.971],
-      BRA: [-47.882, -15.794], GBR: [-0.127, 51.507], FRA: [4.835, 45.764]
-    };
-    const pt = CAP_COORDS[c.id] || c.c;
-    cityZoom.enter(c, pt[0], pt[1], 15.2);
+    const pt = FZ.CAP_COORDS[c.id] || c.c;
+    // Smooth Google-Earth dive: starts at country level (z=6.2) and glides into streets & buildings (z=15.4)!
+    cityZoom.enter(c, pt[0], pt[1], 6.2, true, 15.4);
   }
 
   // اتصال دکمه‌ها

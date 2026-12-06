@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+<meta name="theme-color" content="#020810" />
+<title>گُسَلِ صفر · FAULT ZERO : 2226</title>
+<link rel="stylesheet" href="./styles/main.css" />
+</head>
+<body>
+
+<canvas id="globeCanvas"></canvas>
+
+<!-- لایه زوم عمیق شهری تا سطح خیابان‌ها و ساختمان‌ها (Zoom 11..18 — صفر API Key) -->
+<section id="cityZoomLayer">
+  <canvas id="cityCanvas"></canvas>
+  <div class="city-top-bar">
+    <div class="city-chip">
+      <span id="cityChipTitle">🏙️ نمای شهری</span>
+      <small id="cityZoomVal">زوم 15/18</small>
+    </div>
+    <div class="city-controls">
+      <button type="button" class="city-ctrl-btn" id="cityZoomIn">＋ ساختمان‌ها</button>
+      <button type="button" class="city-ctrl-btn" id="cityZoomOut">－ دورتر</button>
+      <button type="button" class="city-ctrl-btn primary" id="exitCityBtn">🌍 بازگشت به کره</button>
+    </div>
+  </div>
+</section>
+
+<!-- پرده اول: زمین واقعی ۲۰۲۶ -->
+<section id="introOverlay">
+  <div class="intro-top">
+    <div class="era-badge"><span class="era-dot"></span><span>دسامبر ۲۰۲۶ · کره‌ی واقعی زمین (پیش از جدایش قاره‌ها)</span></div>
+    <h1 class="intro-title">گُسَلِ صفر</h1>
+    <p class="intro-sub">زمینِ ۲۰۲۶ هنوز یکپارچه است. دکمهٔ زیر را بزن تا در <b>۵ ثانیه</b> جدایش ۱۴ قطعه‌قاره و قفل شدن مدار زیر قفس کسلر را ببینی و وارد فصل <b>۱۰۰ روزه</b> با قانون <b>«تنها ۱ برنده»</b> شوی.</p>
+  </div>
+  <div class="intro-bottom">
+    <div class="country-pick-row">
+      <label for="homeSelect">سرزمین آغازین تو:</label>
+      <select id="homeSelect" class="country-select">
+        <option value="IRN" selected>ایران (نگهبان فلات سوخته · تهران)</option>
+        <option value="TUR">ترکیه (دروازه‌بان آناتولی · آنکارا)</option>
+        <option value="DEU">آلمان (ماشین صنعتی راین · لایپزیگ)</option>
+        <option value="USA">ایالات متحده (اتحاد بازماندگان · دنور)</option>
+        <option value="CHN">چین (امپراتوری شبکه‌های خاموش · شی‌آن)</option>
+        <option value="RUS">روسیه (اتحاد سپر یخی · مسکو)</option>
+        <option value="JPN">ژاپن (مجمع‌الجزایر مدار بسته · کیوتو)</option>
+        <option value="ETH">اتیوپی (دژ مرتفع آفریقا · آدیس‌آبابا)</option>
+        <option value="IND">هند (اتحادیه خورشید و جمعیت · ناگپور)</option>
+        <option value="BRA">برزیل (جمهوری سبز آخرین جنگل · برازیلیا)</option>
+      </select>
+    </div>
+    <button type="button" class="start-btn" id="startCollapseBtn">⚡ آغاز جدایش قاره‌ها و ورود به ۲۲۲۶ (۵ ثانیه)</button>
+    <div class="rule-foot">فصل ۱۰۰ روزه · پروتکل تخت · ۱۲ فاجعه فراتر از اتم · میز مذاکره آخرالزمانی · <b>تنها ۱ برنده</b></div>
+  </div>
+</section>
+
+<!-- HUD انیمیشن ۵ ثانیه‌ای -->
+<section id="collapseHud">
+  <div class="era-badge" style="border-color:rgba(244,93,93,0.68);color:#fecaca"><span class="era-dot danger"></span><span>در حال شکافتن ۱۴ قطعه‌قاره و قفل شدن مدار زمین...</span></div>
+  <div class="year-counter" id="yearCounter">2026</div>
+  <div class="collapse-wire">
+    <div class="collapse-tag" id="collapseTag">آذر ۱۴۰۵ · نقطه صفر</div>
+    <div class="collapse-msg" id="collapseMsg">شورای امنیت فلج شد؛ بحران آب و انرژی آغاز شد...</div>
+    <div class="collapse-bar-wrap"><div class="collapse-bar" id="collapseBar"></div></div>
+  </div>
+</section>
+
+<!-- HUD بازی ۲۲۲۶ -->
+<section id="gameHud">
+  <header id="topBar">
+    <div class="hud-group">
+      <div class="pill sb" title="بودجه حاکمیت (SB)">🏛️ <b id="vSb">100</b></div>
+      <div class="pill aqua" title="آب شیرین (Aqua)">💧 <b id="vAqua">100</b></div>
+      <div class="pill energy" title="انرژی عمق (Geo-Watts)">⚡ <b id="vEnergy">100</b></div>
+      <div class="pill compute" title="توان پردازش (Compute)">🧠 <b id="vCompute">18</b></div>
+      <div class="pill coh" title="انسجام (در ۰ کشور حذف می‌شود)">🛡️ <b id="vCoh">100</b></div>
+    </div>
+    <div class="hud-group">
+      <div class="pill day" title="روز فصل ۱۰۰ روزه">📅 روز <b id="vDay">1/100</b></div>
+      <div class="pill gd" title="بدهی سیاره (GD) و تعداد بازماندگان">🔥 GD:<b id="vGd">25.0</b> · 👑<b id="vAlive">177</b></div>
+      <div class="pill tehran">🕒 <b id="vTehran">--:--:--</b></div>
+      <button type="button" class="hud-btn tick" id="nextDayBtn" title="شبیه‌سازی گذر ۱ روز (تست فیوز و تخت)">⏭ روز بعد</button>
+      <button type="button" class="hud-btn gold" id="replayIntroBtn" title="تکرار انیمیشن ۵ ثانیه‌ای">↺ ۲۰۲۶</button>
+    </div>
+  </header>
+
+  <div id="cassandraBar" title="کلیک برای باز کردن پروتکل تخت و فیوزها">
+    <strong>📡 پالس کاساندرا (فیوز ۷ روزه):</strong>
+    <span id="cassandraText">۱۴ قطعه‌قاره در سراسر زمین پراکنده شدند — با زوم عمیق روی هر کشور وارد بافت شهری و ساختمان‌ها شو!</span>
+  </div>
+
+  <button type="button" id="cityQuickBtn" title="زوم عمیق به بافت شهری و ساختمان‌ها">🏙️</button>
+  <button type="button" id="globeViewBtn" title="نمای کلی کره‌ی زمین">🌍</button>
+  <button type="button" id="locateBtn" title="موقعیت من (پرواز به کشور خودت)">
+    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/>
+      <line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/>
+    </svg>
+  </button>
+
+  <!-- پنجره Liquid Glass با تیزی اشاره‌گر به کشور -->
+  <aside id="countryPopover" class="place-top">
+    <div class="lg-tail"></div>
+    <div class="lg-head">
+      <div>
+        <div class="lg-title" id="lgName">—</div>
+        <div class="lg-sub"><span id="lgCap">—</span><span class="lg-badge" id="lgBadge">—</span></div>
+      </div>
+      <button type="button" class="lg-close" id="lgClose">×</button>
+    </div>
+    <div class="lg-clocks">
+      <div class="lg-cbox"><span id="lgTzLabel">زمان محلی</span><b id="lgLocalTime">--:--:--</b></div>
+      <div class="lg-cbox tehran"><span>وقت واقعی تهران</span><b id="lgTehranTime">--:--:--</b></div>
+    </div>
+    <div class="lg-grid">
+      <div class="lg-cell"><small>قطعهٔ تکتونیکی ۲۲۲۶</small><span class="val" id="lgRift">—</span></div>
+      <div class="lg-cell" id="cPop"><small>جمعیت واقعی و PU</small><span class="val" id="lgPop">—</span></div>
+      <div class="lg-cell" id="cWater"><small>ظرفیت ۵ منبع (۱–۱۰)</small><span class="val" id="lgWater">—</span></div>
+      <div class="lg-cell" id="cMil"><small>تنش تاریخی همسایه</small><span class="val" id="lgMil">—</span></div>
+      <div class="lg-cell full" id="cSecret"><small>نقطه ضعف استراتژیک (مه جنگ)</small><span class="val" id="lgSecret">—</span></div>
+    </div>
+    <div class="lg-actions">
+      <button type="button" class="lg-btn" id="lgCityBtn">🏙️ نمای شهری</button>
+      <button type="button" class="lg-btn spy" id="lgSpyBtn">🛰️ شناسایی</button>
+      <button type="button" class="lg-btn danger" id="lgStrikeBtn">☢️ فاجعه</button>
+      <button type="button" class="lg-btn primary" id="lgNegBtn" style="grid-column:span 3">🤝 میز مذاکره آخرالزمانی</button>
+    </div>
+  </aside>
+
+  <nav id="bottomDock">
+    <button type="button" class="dock-btn" id="dockHome"><span class="ic">🏛️</span><span>کشور من</span></button>
+    <button type="button" class="dock-btn" id="dockCity"><span class="ic">🏙️</span><span>بافت شهری</span></button>
+    <button type="button" class="dock-btn" id="dockTable"><span class="ic">🤝</span><span>میز مذاکره</span></button>
+    <button type="button" class="dock-btn danger-btn" id="dockArsenal"><span class="ic">☢️</span><span>۱۲ فاجعه</span></button>
+    <button type="button" class="dock-btn" id="dockThrone"><span class="ic">👑</span><span>پروتکل تخت</span></button>
+  </nav>
+</section>
+
+<div class="modal" id="modal">
+  <div class="modal-box">
+    <h2 id="modalTitle">عنوان</h2>
+    <p class="modal-sub" id="modalSub"></p>
+    <div class="deal-list" id="modalBody"></div>
+    <button type="button" class="close-modal-btn" id="modalClose">بستن</button>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script src="./data/world-data.js" defer></script>
+<script src="./data/rules-data.js" defer></script>
+<script src="./src/globe.js" defer></script>
+<script src="./src/city-zoom.js" defer></script>
+<script src="./src/diplomacy.js" defer></script>
+<script src="./src/disasters.js" defer></script>
+<script src="./src/main.js" defer></script>
+</body>
+</html>

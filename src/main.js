@@ -316,7 +316,8 @@
     setCassandra,
     onExitCityZoom: (flyOut) => {
       if (globeEngine) {
-        const matchedZ = Math.max(1.2, Math.min(5.0, globeEngine.getGlobeZoomForMercator(5.1)));
+        const exitMerc = (globeEngine.getHandoffZMerc ? globeEngine.getHandoffZMerc() : 5.1) - 0.25;
+        const matchedZ = Math.max(1.2, Math.min(18.0, globeEngine.getGlobeZoomForMercator(exitMerc, state.camLat)));
         state.zoom = matchedZ;
         if (flyOut) flyTo(state.camLng, state.camLat, 2.2, 700);
       }

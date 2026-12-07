@@ -127,11 +127,111 @@
       return { name: ct[0], lng: ct[1], lat: ct[2], b: ct[3], tier: ct[4], flooded: ct[5], x, y, z };
     });
 
-    // ===================== 1. STARFIELD =====================
-    const stars = Array.from({ length: 160 }, () => ({
+    // ===================== 1. STARFIELD & RARE DEEP-SPACE VISITORS =====================
+    const stars = Array.from({ length: 175 }, () => ({
       x: Math.random(), y: Math.random(), r: 0.5 + Math.random() * 1.35,
       a: 0.25 + Math.random() * 0.65, tw: Math.random() * Math.PI * 2
     }));
+
+    // Rare, random passing spacecraft & cosmic creatures drifting occasionally in deep space
+    const spaceVisitors = [];
+    let nextVisitorAt = performance.now() + 5500 + Math.random() * 7000;
+    function spawnSpaceVisitor(now) {
+      const fromLeft = Math.random() < 0.5;
+      const isCreature = Math.random() < 0.38; // 62% rare scout ship/cruiser, 38% ethereal cosmic creature
+      const yStart = 0.08 + Math.random() * 0.84;
+      const yEnd = Math.max(0.06, Math.min(0.94, yStart + (Math.random() - 0.5) * 0.36));
+      const dur = isCreature ? (24 + Math.random() * 14) : (14 + Math.random() * 10);
+      spaceVisitors.push({
+        kind: isCreature ? "cosmic_leviathan" : (Math.random() < 0.5 ? "scout_ship" : "dreadnought"),
+        t0: now, dur,
+        x0: fromLeft ? -0.06 : 1.06, y0: yStart,
+        x1: fromLeft ? 1.06 : -0.06, y1: yEnd,
+        scale: isCreature ? (0.75 + Math.random() * 0.55) : (0.65 + Math.random() * 0.50),
+        phase: Math.random() * 6.28
+      });
+    }
+    function drawSpaceVisitors(now, spaceFade) {
+      if (spaceFade <= 0.15) return;
+      if (now >= nextVisitorAt && spaceVisitors.length < 1) {
+        spawnSpaceVisitor(now);
+        nextVisitorAt = now + 15000 + Math.random() * 20000;
+      }
+      const tSec = now * 0.001;
+      for (let i = spaceVisitors.length - 1; i >= 0; i--) {
+        const sv = spaceVisitors[i];
+        const u = (now - sv.t0) / (sv.dur * 1000);
+        if (u >= 1) { spaceVisitors.splice(i, 1); continue; }
+        const sx = (sv.x0 + (sv.x1 - sv.x0) * u) * W;
+        const sy = (sv.y0 + (sv.y1 - sv.y0) * u) * H + Math.sin(tSec * 1.1 + sv.phase) * 9;
+        const ang = Math.atan2((sv.y1 - sv.y0) * H, (sv.x1 - sv.x0) * W);
+        const fade = Math.sin(Math.min(1, u) * Math.PI) * spaceFade;
+
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.rotate(ang);
+        ctx.globalAlpha = Math.min(0.82, fade * 0.85);
+        const s = sv.scale;
+
+        if (sv.kind === "cosmic_leviathan") {
+          // Ethereal deep-space cosmic jellyfish / void-whale gliding silently
+          const glow = ctx.createRadialGradient(0, 0, 1, 0, 0, 18 * s);
+          glow.addColorStop(0, "rgba(192,132,252,0.48)");
+          glow.addColorStop(0.5, "rgba(56,189,248,0.18)");
+          glow.addColorStop(1, "rgba(0,0,0,0)");
+          ctx.fillStyle = glow;
+          ctx.beginPath(); ctx.arc(0, 0, 18 * s, 0, Math.PI * 2); ctx.fill();
+          // Translucent bell
+          ctx.fillStyle = "rgba(216,180,254,0.58)";
+          ctx.beginPath();
+          ctx.ellipse(2 * s, 0, 6.5 * s, 4.2 * s, 0, -Math.PI * 0.5, Math.PI * 0.5);
+          ctx.quadraticCurveTo(-2 * s, 0, 2 * s, -4.2 * s);
+          ctx.fill();
+          // Undulating bioluminescent tendrils
+          ctx.strokeStyle = "rgba(107,228,220,0.45)";
+          ctx.lineWidth = 1.0 * s;
+          for (let t = -1; t <= 1; t++) {
+            ctx.beginPath();
+            ctx.moveTo(-2 * s, t * 2.2 * s);
+            const w1 = Math.sin(tSec * 3.4 + sv.phase + t) * 3.2 * s;
+            const w2 = Math.cos(tSec * 2.8 + sv.phase + t) * 4.5 * s;
+            ctx.bezierCurveTo(-9 * s, t * 2.5 * s + w1, -15 * s, t * 3.0 * s - w2, -23 * s, t * 2.4 * s + w2);
+            ctx.stroke();
+          }
+        } else if (sv.kind === "scout_ship") {
+          // Sleek dark alien/deep-space triangular scout craft + faint plasma trail
+          const tr = ctx.createLinearGradient(-34 * s, 0, -3 * s, 0);
+          tr.addColorStop(0, "rgba(56,189,248,0)");
+          tr.addColorStop(1, "rgba(107,228,220,0.68)");
+          ctx.strokeStyle = tr; ctx.lineWidth = 1.6 * s;
+          ctx.beginPath(); ctx.moveTo(-34 * s, 0); ctx.lineTo(-3 * s, 0); ctx.stroke();
+          ctx.fillStyle = "#cbd5e1";
+          ctx.beginPath();
+          ctx.moveTo(8 * s, 0); ctx.lineTo(-5 * s, -4.5 * s); ctx.lineTo(-2.5 * s, 0); ctx.lineTo(-5 * s, 4.5 * s);
+          ctx.closePath(); ctx.fill();
+          ctx.fillStyle = "#38bdf8";
+          ctx.beginPath(); ctx.arc(-3 * s, 0, 1.5 * s, 0, Math.PI * 2); ctx.fill();
+        } else {
+          // Distant silent needle-cruiser with twin amber thrusters & slow strobe
+          const tr = ctx.createLinearGradient(-40 * s, 0, -5 * s, 0);
+          tr.addColorStop(0, "rgba(245,193,93,0)");
+          tr.addColorStop(1, "rgba(251,191,36,0.55)");
+          ctx.strokeStyle = tr; ctx.lineWidth = 1.2 * s;
+          ctx.beginPath(); ctx.moveTo(-40 * s, -1.8 * s); ctx.lineTo(-5 * s, -1.8 * s);
+          ctx.moveTo(-40 * s, 1.8 * s); ctx.lineTo(-5 * s, 1.8 * s); ctx.stroke();
+          ctx.fillStyle = "#94a3b8";
+          ctx.beginPath();
+          ctx.moveTo(11 * s, 0); ctx.lineTo(2 * s, -2.6 * s); ctx.lineTo(-7 * s, -2.2 * s);
+          ctx.lineTo(-7 * s, 2.2 * s); ctx.lineTo(2 * s, 2.6 * s);
+          ctx.closePath(); ctx.fill();
+          if (Math.sin(tSec * 5 + sv.phase) > 0.65) {
+            ctx.fillStyle = "#f45d5d";
+            ctx.beginPath(); ctx.arc(4 * s, 0, 1.3 * s, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
+    }
 
     // ===================== 2. BATCHED CATASTROPHIC KESSLER DEBRIS CAGE (920 fragments, 4 draw calls!) =====================
     const ORBIT_PLANES = [
@@ -451,12 +551,20 @@
       return best;
     }
 
-    // ===================== CONTINUOUS GOOGLE-EARTH-STYLE ZOOM BRIDGE =====================
+    // ===================== CONTINUOUS MOBILE + DESKTOP ZOOM BRIDGE =====================
+    function getHandoffZMerc() {
+      return W < 640 ? 4.35 : 5.15;
+    }
+    function getMaxGlobeZoom() {
+      return Math.max(16, getGlobeZoomForMercator(getHandoffZMerc() + 0.75, state.camLat));
+    }
+
     let lastPrewarmT = 0;
     function handleZoomProgress(now) {
       if (state.phase !== "playing" || state.cityMode) return;
       const zMerc = getEquivMercatorZoom(state.zoom);
-      if (zMerc >= 4.4 && now - lastPrewarmT > 250) {
+      const handoffZ = getHandoffZMerc();
+      if (zMerc >= handoffZ - 0.8 && now - lastPrewarmT > 250) {
         lastPrewarmT = now;
         const centerHit = findCountryAtScreen(CX, CY) || findNearestDriftedCountry(state.camLng, state.camLat);
         if (centerHit && callbacks.prewarmCityTiles) {
@@ -464,29 +572,41 @@
           callbacks.prewarmCityTiles(realLL[0], realLL[1], Math.max(5, Math.round(zMerc)));
         }
       }
-      if (zMerc >= 5.35) {
+      if (zMerc >= handoffZ) {
         const centerHit = findCountryAtScreen(CX, CY) || findNearestDriftedCountry(state.camLng, state.camLat);
         if (centerHit) {
           const realLL = FZ.undriftLngLat(state.camLng, state.camLat, centerHit.b, state.driftP);
-          callbacks.enterCityZoom(centerHit, realLL[0], realLL[1], zMerc, false);
+          // Clear active globe pointers so city canvas receives clean next gesture
+          pointers.clear(); pinch = null; camDrag = null;
+          callbacks.enterCityZoom(centerHit, realLL[0], realLL[1], Math.max(handoffZ + 0.08, zMerc), false);
         }
       }
     }
 
-    // Pointer & Wheel controls (zooms smoothly toward cursor like Google Earth!)
+    // Pointer, Touch & Wheel controls (smooth mobile pinch-to-zoom + double-tap!)
     let camDrag = null, camMoved = false, pinch = null;
+    let lastTapT = 0, lastTapX = 0, lastTapY = 0;
     const pointers = new Map();
+
+    // Prevent Telegram WebView / Mobile browser from hijacking 2-finger pinch or pull-to-refresh
+    canvas.addEventListener("touchstart", e => { if (!state.cityMode && e.touches.length >= 2) e.preventDefault(); }, { passive: false });
+    canvas.addEventListener("touchmove", e => { if (!state.cityMode) e.preventDefault(); }, { passive: false });
 
     canvas.addEventListener("pointerdown", e => {
       if (state.cityMode) return;
       if (e.pointerType === "mouse" && e.button !== 0) return;
       state.targetCam = null;
+      try { canvas.setPointerCapture(e.pointerId); } catch {}
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       camMoved = false;
-      if (pointers.size === 2) {
+      if (pointers.size >= 2) {
         camDrag = null;
         const a = [...pointers.values()];
-        pinch = { d: Math.max(1, Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y)), zoom: state.zoom };
+        pinch = {
+          prevD: Math.max(12, Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y)),
+          prevMx: (a[0].x + a[1].x) * 0.5,
+          prevMy: (a[0].y + a[1].y) * 0.5
+        };
       } else if (pointers.size === 1) {
         camDrag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, lng: state.camLng, lat: state.camLat };
       }
@@ -495,15 +615,36 @@
     window.addEventListener("pointermove", e => {
       if (state.cityMode || !pointers.has(e.pointerId)) return;
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (pointers.size >= 2 && pinch) {
+      if (pointers.size >= 2) {
         camMoved = true;
         const a = [...pointers.values()];
-        const d = Math.max(1, Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y));
-        state.zoom = Math.max(0.85, Math.min(8.0, pinch.zoom * (d / pinch.d)));
+        const d = Math.max(12, Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y));
+        const mx = (a[0].x + a[1].x) * 0.5, my = (a[0].y + a[1].y) * 0.5;
+        if (!pinch) {
+          pinch = { prevD: d, prevMx: mx, prevMy: my };
+          return;
+        }
+        const ratio = Math.max(0.75, Math.min(1.45, d / Math.max(12, pinch.prevD)));
+        const oldZoom = state.zoom;
+        state.zoom = Math.max(0.85, Math.min(getMaxGlobeZoom(), oldZoom * Math.pow(ratio, 1.18)));
+        // Pan & gently steer toward pinch midpoint for effortless mobile zoom!
+        const sens = 110 / (BASE_R * oldZoom);
+        state.camLng -= (mx - pinch.prevMx) * sens;
+        state.camLat = Math.max(-80, Math.min(80, state.camLat + (my - pinch.prevMy) * sens));
+        if (ratio > 1.005 && state.phase === "playing") {
+          const dx = (mx - CX) / (BASE_R * oldZoom);
+          const dy = (my - CY) / (BASE_R * oldZoom);
+          if (dx * dx + dy * dy < 0.9) {
+            const pull = (1 - 1 / ratio) * 44;
+            state.camLng += dx * pull;
+            state.camLat = Math.max(-80, Math.min(80, state.camLat - dy * pull));
+          }
+        }
+        pinch.prevD = d; pinch.prevMx = mx; pinch.prevMy = my;
         handleZoomProgress(performance.now());
       } else if (camDrag && camDrag.id === e.pointerId) {
         const dx = e.clientX - camDrag.sx, dy = e.clientY - camDrag.sy;
-        if (Math.hypot(dx, dy) > 5) camMoved = true;
+        if (Math.hypot(dx, dy) > 6) camMoved = true;
         if (camMoved) {
           const sens = 110 / (BASE_R * state.zoom);
           state.camLng = camDrag.lng - dx * sens;
@@ -521,6 +662,24 @@
         camDrag = { id, sx: pt.x, sy: pt.y, lng: state.camLng, lat: state.camLat };
       } else camDrag = null;
       if (wasTap && state.phase === "playing" && !state.cityMode) {
+        const now = performance.now();
+        if (now - lastTapT < 310 && Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY) < 38) {
+          // Double-tap on globe -> smooth zoom in (enters 2226 detailed map cleanly on mobile!)
+          lastTapT = 0;
+          const hit = findCountryAtScreen(e.clientX, e.clientY) || findNearestDriftedCountry(state.camLng, state.camLat);
+          if (hit) {
+            const targetZ = Math.min(getMaxGlobeZoom(), state.zoom * 2.15);
+            const cur = FZ.driftedLngLat(hit.c[0], hit.c[1], hit.b, state.driftP);
+            state.targetCam = {
+              sLng: state.camLng, sLat: state.camLat, sZ: state.zoom,
+              eLng: cur[0], eLat: cur[1], eZ: targetZ,
+              t0: now, dur: 520,
+              onDone: () => handleZoomProgress(performance.now())
+            };
+          }
+          return;
+        }
+        lastTapT = now; lastTapX = e.clientX; lastTapY = e.clientY;
         const hit = findCountryAtScreen(e.clientX, e.clientY);
         if (hit) callbacks.onCountryTap(hit);
         else callbacks.onOceanTap();
@@ -535,8 +694,7 @@
       state.targetCam = null;
       const oldZoom = state.zoom;
       const factor = Math.exp(-e.deltaY * 0.0014);
-      state.zoom = Math.max(0.85, Math.min(8.0, oldZoom * factor));
-      // Gently steer camera toward cursor while zooming IN (Google Earth feel!)
+      state.zoom = Math.max(0.85, Math.min(getMaxGlobeZoom(), oldZoom * factor));
       if (e.deltaY < 0 && state.phase === "playing") {
         const dx = (e.clientX - CX) / (BASE_R * oldZoom);
         const dy = (e.clientY - CY) / (BASE_R * oldZoom);
@@ -598,6 +756,7 @@
             ctx.fillRect(s.x * W, s.y * H, s.r * 1.4, s.r * 1.4);
           }
         }
+        drawSpaceVisitors(now, spaceFade);
 
         // Back half of Kessler Debris Cage
         drawCatastrophicKessler(false, R, dt, cx, cy);
@@ -789,6 +948,7 @@
       projectToScreen,
       getEquivMercatorZoom,
       getGlobeZoomForMercator,
+      getHandoffZMerc,
       getSize: () => ({ W, H })
     };
   };

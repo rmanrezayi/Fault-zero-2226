@@ -27,6 +27,25 @@
     return h >>> 0;
   }
 
+  // Persian display names for key cities listed in English in cities.json
+  const CITY_FA_MAP = {
+    "Baku": "باکو", "Tbilisi": "تفلیس", "Yerevan": "ایروان", "Ashgabat": "عشق‌آباد",
+    "Doha": "دوحه", "Manama": "منامه", "Muscat": "مسقط", "Amman": "امان",
+    "Beirut": "بیروت", "Kuwait City": "کویت", "Sanaa": "صنعا", "Nicosia": "نیکوزیا",
+    "Kyoto": "کیوتو", "Shanghai": "شانگهای", "Hong Kong": "هنگ‌کنگ", "Taipei": "تایپه",
+    "Mumbai": "بمبئی", "Kolkata": "کلکته", "Dhaka": "داکا", "Jakarta": "جاکارتا",
+    "Singapore": "سنگاپور", "Bangkok": "بانکوک", "Hanoi": "هانوی", "Manila": "مانیل",
+    "Sydney": "سیدنی", "Melbourne": "ملبورن", "Auckland": "اوکلند",
+    "Los Angeles": "لس‌آنجلس", "San Francisco": "سانفرانسیسکو", "Chicago": "شیکاگو",
+    "Miami": "میامی", "Houston": "هیوستون", "Washington,  D.C.": "واشنگتن",
+    "Toronto": "تورنتو", "Vancouver": "ونکوور", "Ottawa": "اتاوا",
+    "Rio de Janeiro": "ریودوژانیرو", "Lima": "لیما", "Athens": "آتن",
+    "Kyiv": "کی‌یف", "Warsaw": "ورشو", "Prague": "پراگ", "Budapest": "بوداپست",
+    "Lisbon": "لیسبون", "Stockholm": "استکهلم", "Dublin": "دوبلین",
+    "Cape Town": "کیپ‌تاون", "Algiers": "الجزیره", "Tunis": "تونس",
+    "Rabat": "رباط", "Tripoli": "طرابلس", "Khartoum": "خارطوم", "Tashkent": "تاشکند"
+  };
+
   FZ.CAP_COORDS = {
     IRN: [51.389, 35.689], TUR: [32.859, 39.933], DEU: [13.405, 52.520],
     USA: [-74.006, 40.713], CHN: [116.407, 39.904], RUS: [37.617, 55.755],
@@ -79,6 +98,93 @@
 
   const EMPTY_FC = { type: "FeatureCollection", features: [] };
 
+  // Helper: fetch JSON with strict timeout so slow/blocked CDNs fail fast
+  async function fetchJsonTimeout(url, ms = 4200) {
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), ms);
+    try {
+      const res = await fetch(url, { signal: ctrl.signal, mode: "cors" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return await res.json();
+    } finally {
+      clearTimeout(tid);
+    }
+  }
+
+  // Probe real Vector Tile providers in order (CARTO Global Vector -> OpenFreeMap Vector -> Styled CARTO Raster Failsafe)
+  async function probeVectorProvider(skipIds = new Set()) {
+    // Provider A: CARTO Free Global Vector Tiles (Fastly/Cloudflare CDN — works reliably behind Opera VPN!)
+    if (!skipIds.has("carto_vec")) {
+      try {
+        const st = await fetchJsonTimeout("https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json", 4200);
+        const srcObj = st.sources && (st.sources.carto || Object.values(st.sources).find(s => s.type === "vector"));
+        if (srcObj) {
+          let vecSource = { type: "vector", maxzoom: srcObj.maxzoom || 14 };
+          if (Array.isArray(srcObj.tiles) && srcObj.tiles.length) {
+            vecSource.tiles = srcObj.tiles;
+          } else if (srcObj.url) {
+            const tj = await fetchJsonTimeout(srcObj.url, 3800);
+            if (Array.isArray(tj.tiles) && tj.tiles.length) {
+              vecSource.tiles = tj.tiles;
+              vecSource.maxzoom = tj.maxzoom || 14;
+            } else {
+              vecSource.url = srcObj.url;
+            }
+          }
+          if (vecSource.tiles || vecSource.url) {
+            return {
+              id: "carto_vec",
+              label: "وکتوری ۳D",
+              kind: "vector",
+              source: vecSource,
+              glyphs: st.glyphs || "https://tiles.basemaps.cartocdn.com/fonts/{fontstack}/{range}.pbf",
+              fontReg: ["Open Sans Regular", "Noto Sans Regular"],
+              fontBold: ["Open Sans Bold", "Noto Sans Bold"]
+            };
+          }
+        }
+      } catch {}
+    }
+
+    // Provider B: OpenFreeMap Global Vector Tiles (OpenMapTiles schema, 100% free, no API key)
+    if (!skipIds.has("ofm_vec")) {
+      try {
+        const tj = await fetchJsonTimeout("https://tiles.openfreemap.org/planet", 4200);
+        if (Array.isArray(tj.tiles) && tj.tiles.length) {
+          return {
+            id: "ofm_vec",
+            label: "وکتوری ۳D",
+            kind: "vector",
+            source: { type: "vector", tiles: tj.tiles, maxzoom: tj.maxzoom || 14 },
+            glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+            fontReg: ["Noto Sans Regular"],
+            fontBold: ["Noto Sans Bold"]
+          };
+        }
+      } catch {}
+    }
+
+    // Provider C: Ultimate Failsafe — Styled CARTO Dark Raster inside MapLibre (zero blank screens ever!)
+    return {
+      id: "carto_raster",
+      label: "نقشه پشتیبان ۲۲۲۶",
+      kind: "raster",
+      source: {
+        type: "raster",
+        tiles: [
+          "https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
+          "https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
+          "https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png"
+        ],
+        tileSize: 256,
+        maxzoom: 19
+      },
+      glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
+      fontReg: ["Noto Sans Regular"],
+      fontBold: ["Noto Sans Bold"]
+    };
+  }
+
   FZ.initCityZoom = function(state, callbacks) {
     const { COUNTRIES, CITIES, BLOCKS, PROFILES, META_FA } = window.FZ_DATA;
     const V7 = window.FZ_V7_DATA || { PLATE_MASKS_V7: {}, FLOOD_ZONES: [], CITY_CRISES: {}, WORLD_LANDMARKS: [] };
@@ -89,7 +195,7 @@
     const fxCanvas = document.getElementById("cityFxCanvas");
     const fctx = fxCanvas.getContext("2d");
 
-    // Load persisted GPS-anchored player builds: { [cityId]: [ { id, type, lng, lat, t } ] }
+    // Persist GPS-anchored player builds
     state.cityBuildsV7 = state.cityBuildsV7 || {};
     state.cityBuilds = state.cityBuilds || {};
     try {
@@ -107,10 +213,11 @@
     const citiesByPlate = {};
     const allCities = [];
     const seenKeys = new Set();
-    function addCityEntry(name, lng, lat, b, tier, flooded, countryId) {
+    function addCityEntry(rawName, lng, lat, b, tier, flooded, countryId) {
       const k = `${Math.round(lng * 4)}_${Math.round(lat * 4)}`;
       if (seenKeys.has(k)) return;
       seenKeys.add(k);
+      const name = CITY_FA_MAP[rawName] || rawName;
       const id = `${b}_${Math.round(lng * 100)}_${Math.round(lat * 100)}`;
       const entry = { id, name, lng, lat, b, tier, flooded: !!flooded, countryId: countryId || null };
       allCities.push(entry);
@@ -166,290 +273,259 @@
       return best;
     }
 
-    // ===================== BUILD 2226 POST-APOCALYPTIC MAPLIBRE STYLE (100% VECTOR TILES, ZERO RASTER PHOTOS!) =====================
-    function buildApocVectorStyle(night) {
-      const landBg     = night ? "#1c1a17" : "#4b4032";
-      const woodCol    = night ? "#16281f" : "#2d4534";
-      const grassCol   = night ? "#22291f" : "#474b34";
-      const sandCol    = night ? "#332a1e" : "#6c5639";
-      const iceCol     = night ? "#3e4e59" : "#788d9b";
-      const urbanCol   = night ? "#232325" : "#544c42";
-      const waterCol   = night ? "#051d30" : "#0e3b5c";
-      const riverCol   = night ? "#0b344a" : "#155175";
-      const roadMinor  = night ? "#14171c" : "#3a3632";
-      const roadSec    = night ? "#191e25" : "#403b35";
-      const roadMajor  = night ? "#101419" : "#2d2926";
-      const roadDash   = night ? "rgba(245,193,93,0.44)" : "rgba(253,224,71,0.58)";
-      const bridgeCol  = night ? "#374151" : "#57534e";
+    // ===================== HIGH-CONTRAST 2226 POST-APOCALYPTIC MAPLIBRE STYLE BUILDER =====================
+    function buildApocStyle(provider, night) {
+      const landBg     = night ? "#1f1c18" : "#594a39";
+      const woodCol    = night ? "#1a3827" : "#2f5439";
+      const grassCol   = night ? "#283324" : "#4f593b";
+      const sandCol    = night ? "#3d3020" : "#7a603f";
+      const iceCol     = night ? "#485d6b" : "#89a1b0";
+      const urbanCol   = night ? "#2a2724" : "#615649";
+      const waterCol   = night ? "#072a45" : "#114970";
+      const riverCol   = night ? "#0f4769" : "#1a6591";
+      const roadMinor  = night ? "#3b3833" : "#4a433c";
+      const roadSec    = night ? "#4a4339" : "#3b352f";
+      const roadMajor  = night ? "#13171d" : "#26221e";
+      const roadCase   = night ? "#7a6144" : "#8c6d46";
+      const roadDash   = night ? "#f5c15d" : "#fde047";
+      const bridgeCol  = night ? "#64748b" : "#78716c";
       const oceanDeep  = night ? "#041628" : "#0b3252";
-      const labelMain  = night ? "#f1e8d6" : "#fffbeb";
+      const labelMain  = night ? "#f5ebd8" : "#fffbeb";
       const labelHalo  = night ? "#090f16" : "#221a12";
-      const bldLow     = night ? "#2d2a28" : "#5e5348";
-      const bldMid     = night ? "#383533" : "#6b5f52";
-      const bldTall    = night ? "#25303d" : "#4a535e";
+      const bldLow     = night ? "#474038" : "#756757";
+      const bldMid     = night ? "#5c5348" : "#877664";
+      const bldTall    = night ? "#3b5066" : "#586878";
 
-      return {
-        version: 8,
-        name: "Fault Zero 2226 Post-Apocalyptic Vector",
-        glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
-        sources: {
-          openmaptiles: { type: "vector", url: "https://tiles.openfreemap.org/planet" },
-          "flood-zones-src":       { type: "geojson", data: EMPTY_FC },
-          "plate-borders-src":     { type: "geojson", data: EMPTY_FC },
-          "shallow-rift-mask-src": { type: "geojson", data: EMPTY_FC },
-          "deep-ocean-mask-src":   { type: "geojson", data: EMPTY_FC },
-          "rift-edge-src":         { type: "geojson", data: EMPTY_FC },
-          "drifted-neighbors-src": { type: "geojson", data: EMPTY_FC },
-          "fz-cities-src":         { type: "geojson", data: EMPTY_FC },
-          "fz-landmarks-src":      { type: "geojson", data: EMPTY_FC }
-        },
-        layers: [
-          // 1. REAL EARTH BIOMES & LANDCOVER RE-STYLED FOR 2226 POST-APOCALYPSE
-          { id: "bg-land", type: "background", paint: { "background-color": landBg } },
-          { id: "lc-sand", type: "fill", source: "openmaptiles", "source-layer": "landcover",
-            filter: ["in", "class", "sand", "rock"], paint: { "fill-color": sandCol, "fill-opacity": 0.72 } },
-          { id: "lc-grass", type: "fill", source: "openmaptiles", "source-layer": "landcover",
-            filter: ["in", "class", "grass", "farmland", "wetland"], paint: { "fill-color": grassCol, "fill-opacity": 0.62 } },
-          { id: "lc-wood", type: "fill", source: "openmaptiles", "source-layer": "landcover",
-            filter: ["==", "class", "wood"], paint: { "fill-color": woodCol, "fill-opacity": 0.84 } },
-          { id: "lc-ice", type: "fill", source: "openmaptiles", "source-layer": "landcover",
-            filter: ["==", "class", "ice"], paint: { "fill-color": iceCol, "fill-opacity": 0.75 } },
-          { id: "lu-urban", type: "fill", source: "openmaptiles", "source-layer": "landuse",
-            filter: ["in", "class", "residential", "commercial", "industrial", "suburb", "neighbourhood"],
-            paint: { "fill-color": urbanCol, "fill-opacity": 0.68 } },
-          { id: "lu-park", type: "fill", source: "openmaptiles", "source-layer": "park",
-            paint: { "fill-color": woodCol, "fill-opacity": 0.55 } },
-          { id: "lu-military", type: "fill", source: "openmaptiles", "source-layer": "landuse",
-            filter: ["==", "class", "military"], paint: { "fill-color": "#3d1e20", "fill-opacity": 0.55 } },
+      const sources = {
+        "flood-zones-src":       { type: "geojson", data: EMPTY_FC },
+        "plate-borders-src":     { type: "geojson", data: EMPTY_FC },
+        "shallow-rift-mask-src": { type: "geojson", data: EMPTY_FC },
+        "deep-ocean-mask-src":   { type: "geojson", data: EMPTY_FC },
+        "rift-edge-src":         { type: "geojson", data: EMPTY_FC },
+        "drifted-neighbors-src": { type: "geojson", data: EMPTY_FC }
+      };
+
+      const layers = [
+        { id: "bg-land", type: "background", paint: { "background-color": landBg } }
+      ];
+
+      if (provider.kind === "vector") {
+        sources.basemap_vec = provider.source;
+        const fReg = provider.fontReg;
+        const fBold = provider.fontBold;
+
+        layers.push(
+          // 1. REAL EARTH BIOMES & LANDCOVER RE-STYLED FOR 2226
+          { id: "lc-sand", type: "fill", source: "basemap_vec", "source-layer": "landcover",
+            filter: ["match", ["get", "class"], ["sand", "rock"], true, false],
+            paint: { "fill-color": sandCol, "fill-opacity": 0.78 } },
+          { id: "lc-grass", type: "fill", source: "basemap_vec", "source-layer": "landcover",
+            filter: ["match", ["get", "class"], ["grass", "farmland", "wetland"], true, false],
+            paint: { "fill-color": grassCol, "fill-opacity": 0.65 } },
+          { id: "lc-wood", type: "fill", source: "basemap_vec", "source-layer": "landcover",
+            filter: ["==", ["get", "class"], "wood"],
+            paint: { "fill-color": woodCol, "fill-opacity": 0.88 } },
+          { id: "lc-ice", type: "fill", source: "basemap_vec", "source-layer": "landcover",
+            filter: ["==", ["get", "class"], "ice"],
+            paint: { "fill-color": iceCol, "fill-opacity": 0.80 } },
+          { id: "lu-urban", type: "fill", source: "basemap_vec", "source-layer": "landuse",
+            filter: ["match", ["get", "class"], ["residential", "commercial", "industrial", "suburb", "neighbourhood"], true, false],
+            paint: { "fill-color": urbanCol, "fill-opacity": 0.72 } },
+          { id: "lu-park", type: "fill", source: "basemap_vec", "source-layer": "park",
+            paint: { "fill-color": woodCol, "fill-opacity": 0.62 } },
+          { id: "lu-military", type: "fill", source: "basemap_vec", "source-layer": "landuse",
+            filter: ["==", ["get", "class"], "military"],
+            paint: { "fill-color": "#4f2124", "fill-opacity": 0.58 } },
 
           // 2. REAL OCEANS, BAYS, RIVERS & CANALS
-          { id: "water-fill", type: "fill", source: "openmaptiles", "source-layer": "water",
+          { id: "water-fill", type: "fill", source: "basemap_vec", "source-layer": "water",
             paint: { "fill-color": waterCol } },
-          { id: "waterway-line", type: "line", source: "openmaptiles", "source-layer": "waterway",
+          { id: "water-shore", type: "line", source: "basemap_vec", "source-layer": "water",
+            paint: { "line-color": "rgba(56,189,248,0.42)", "line-width": 1.2 } },
+          { id: "waterway-line", type: "line", source: "basemap_vec", "source-layer": "waterway",
             paint: {
               "line-color": riverCol,
-              "line-width": ["interpolate", ["linear"], ["zoom"], 6, 0.8, 12, 2.5, 16, 6]
+              "line-width": ["interpolate", ["linear"], ["zoom"], 6, 1.0, 12, 3.0, 16, 7.5]
             } },
 
-          // 3. REAL STREETS, HIGHWAYS, RAILWAYS & BRIDGES (Styled cracked & weathered for 2226!)
-          { id: "roads-rail", type: "line", source: "openmaptiles", "source-layer": "transportation",
-            minzoom: 10, filter: ["==", "class", "rail"],
-            paint: { "line-color": "#5c4a3a", "line-width": 1.1, "line-dasharray": [4, 4] } },
-          { id: "roads-minor", type: "line", source: "openmaptiles", "source-layer": "transportation",
-            minzoom: 11.5, filter: ["in", "class", "minor", "service", "track"],
+          // 3. REAL STREETS, HIGHWAYS, RAILWAYS & BRIDGES (High-contrast weathered 2226 roads!)
+          { id: "roads-rail", type: "line", source: "basemap_vec", "source-layer": "transportation",
+            minzoom: 9.5, filter: ["==", ["get", "class"], "rail"],
+            paint: { "line-color": "#785f47", "line-width": 1.3, "line-dasharray": [4, 4] } },
+          { id: "roads-minor", type: "line", source: "basemap_vec", "source-layer": "transportation",
+            minzoom: 11, filter: ["match", ["get", "class"], ["minor", "service", "track", "path"], true, false],
             paint: {
               "line-color": roadMinor,
-              "line-width": ["interpolate", ["exponential", 1.5], ["zoom"], 12, 0.7, 15, 3.2, 18, 10]
+              "line-width": ["interpolate", ["exponential", 1.5], ["zoom"], 11.5, 0.9, 15, 3.6, 18, 11]
             } },
-          { id: "roads-secondary", type: "line", source: "openmaptiles", "source-layer": "transportation",
-            minzoom: 8.5, filter: ["in", "class", "secondary", "tertiary"],
+          { id: "roads-secondary", type: "line", source: "basemap_vec", "source-layer": "transportation",
+            minzoom: 8, filter: ["match", ["get", "class"], ["secondary", "tertiary"], true, false],
             paint: {
               "line-color": roadSec,
-              "line-width": ["interpolate", ["exponential", 1.5], ["zoom"], 9, 0.7, 13, 2.4, 17, 11]
+              "line-width": ["interpolate", ["exponential", 1.5], ["zoom"], 8.5, 1.0, 13, 3.4, 17, 13]
             } },
-          { id: "roads-primary-casing", type: "line", source: "openmaptiles", "source-layer": "transportation",
-            minzoom: 6, filter: ["in", "class", "primary", "trunk", "motorway"],
+          { id: "roads-primary-casing", type: "line", source: "basemap_vec", "source-layer": "transportation",
+            minzoom: 5.5, filter: ["match", ["get", "class"], ["primary", "trunk", "motorway"], true, false],
             paint: {
-              "line-color": night ? "rgba(92,72,50,0.65)" : "rgba(42,32,22,0.7)",
-              "line-width": ["interpolate", ["exponential", 1.5], ["zoom"], 6, 1.4, 11, 3.6, 16, 14]
+              "line-color": roadCase,
+              "line-width": ["interpolate", ["exponential", 1.5], ["zoom"], 6, 2.0, 11, 5.2, 16, 17]
             } },
-          { id: "roads-primary", type: "line", source: "openmaptiles", "source-layer": "transportation",
-            minzoom: 6, filter: ["in", "class", "primary", "trunk", "motorway"],
+          { id: "roads-primary", type: "line", source: "basemap_vec", "source-layer": "transportation",
+            minzoom: 5.5, filter: ["match", ["get", "class"], ["primary", "trunk", "motorway"], true, false],
             paint: {
               "line-color": roadMajor,
-              "line-width": ["interpolate", ["exponential", 1.5], ["zoom"], 6, 0.9, 11, 2.5, 16, 11]
+              "line-width": ["interpolate", ["exponential", 1.5], ["zoom"], 6, 1.2, 11, 3.4, 16, 13]
             } },
-          { id: "roads-motorway-dash", type: "line", source: "openmaptiles", "source-layer": "transportation",
-            minzoom: 7.5, filter: ["in", "class", "motorway", "trunk"],
+          { id: "roads-motorway-dash", type: "line", source: "basemap_vec", "source-layer": "transportation",
+            minzoom: 7, filter: ["match", ["get", "class"], ["motorway", "trunk", "primary"], true, false],
             paint: {
               "line-color": roadDash,
-              "line-width": ["interpolate", ["linear"], ["zoom"], 8, 0.7, 15, 1.5],
+              "line-opacity": 0.68,
+              "line-width": ["interpolate", ["linear"], ["zoom"], 7, 0.7, 15, 1.7],
               "line-dasharray": [5, 5]
             } },
-          { id: "roads-bridge", type: "line", source: "openmaptiles", "source-layer": "transportation",
-            minzoom: 11, filter: ["==", "brunnel", "bridge"],
+          { id: "roads-bridge", type: "line", source: "basemap_vec", "source-layer": "transportation",
+            minzoom: 10.5, filter: ["==", ["get", "brunnel"], "bridge"],
             paint: {
               "line-color": bridgeCol,
-              "line-width": ["interpolate", ["exponential", 1.5], ["zoom"], 11, 2.0, 16, 12]
+              "line-width": ["interpolate", ["exponential", 1.5], ["zoom"], 11, 2.4, 16, 13]
             } },
 
           // 4. REAL 3D EXTRUDED POST-APOCALYPTIC BUILDINGS OF EVERY CITY ON EARTH!
-          { id: "buildings-2d", type: "fill", source: "openmaptiles", "source-layer": "building",
-            minzoom: 12, maxzoom: 13.5,
-            paint: { "fill-color": bldLow, "fill-opacity": 0.72 } },
-          { id: "buildings-3d", type: "fill-extrusion", source: "openmaptiles", "source-layer": "building",
-            minzoom: 13,
+          { id: "buildings-2d", type: "fill", source: "basemap_vec", "source-layer": "building",
+            minzoom: 11.5, maxzoom: 13.0,
+            paint: { "fill-color": bldLow, "fill-opacity": 0.80 } },
+          { id: "buildings-3d", type: "fill-extrusion", source: "basemap_vec", "source-layer": "building",
+            minzoom: 12.5,
             paint: {
               "fill-extrusion-color": [
-                "interpolate", ["linear"], ["coalesce", ["get", "render_height"], 10],
+                "interpolate", ["linear"], ["to-number", ["coalesce", ["get", "render_height"], ["get", "height"], 14]],
                 0, bldLow,
-                25, bldMid,
-                90, bldTall
+                22, bldMid,
+                75, bldTall
               ],
-              "fill-extrusion-height": ["coalesce", ["get", "render_height"], 11],
-              "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
-              "fill-extrusion-opacity": 0.90
+              "fill-extrusion-height": ["to-number", ["coalesce", ["get", "render_height"], ["get", "height"], 14]],
+              "fill-extrusion-base": ["to-number", ["coalesce", ["get", "render_min_height"], 0]],
+              "fill-extrusion-opacity": 0.94
             } },
+          { id: "buildings-outline", type: "line", source: "basemap_vec", "source-layer": "building",
+            minzoom: 13.8,
+            paint: { "line-color": "rgba(245,193,93,0.18)", "line-width": 0.7 } },
 
-          // 5. SUBMERGED 28m FLOODED COASTAL LOWLANDS & GLOWING SEA-WALL (OVER REAL ROADS & 3D BUILDINGS!)
-          { id: "flood-zones-fill", type: "fill", source: "flood-zones-src",
-            paint: { "fill-color": "rgba(5, 48, 78, 0.68)" } },
-          { id: "flood-zones-seawall", type: "line", source: "flood-zones-src",
-            paint: { "line-color": "#38bdf8", "line-width": 2.4, "line-dasharray": [4, 2] } },
-
-          // 6. COUNTRY BORDERS INSIDE ACTIVE TECTONIC PLATE (Fades softly as you dive to street level)
-          { id: "plate-borders-fill", type: "fill", source: "plate-borders-src",
-            paint: {
-              "fill-color": ["get", "fillCol"],
-              "fill-opacity": ["interpolate", ["linear"], ["zoom"], 5, 0.16, 11.5, 0.0]
-            } },
-          { id: "plate-borders-line", type: "line", source: "plate-borders-src",
-            paint: {
-              "line-color": ["get", "lineCol"],
-              "line-width": ["interpolate", ["linear"], ["zoom"], 4, 1.4, 10, 2.0, 14, 0.6],
-              "line-opacity": ["interpolate", ["linear"], ["zoom"], 5, 0.85, 13, 0.22]
-            } },
-
-          // 7. REAL STREET, RIVER, MOUNTAIN & DISTRICT LABELS (Placed BELOW opaque ocean mask so drowned neighbors' labels disappear cleanly!)
-          { id: "water-labels", type: "symbol", source: "openmaptiles", "source-layer": "water_name",
+          // 5. REAL STREET, WATER & DISTRICT LABELS
+          { id: "water-labels", type: "symbol", source: "basemap_vec", "source-layer": "water_name",
             minzoom: 5,
             layout: {
               "text-field": ["coalesce", ["get", "name:fa"], ["get", "name:latin"], ["get", "name"]],
-              "text-font": ["Noto Sans Regular"],
+              "text-font": fReg,
               "text-size": ["interpolate", ["linear"], ["zoom"], 5, 10, 12, 13]
             },
             paint: { "text-color": "#7dd3fc", "text-halo-color": "#020c18", "text-halo-width": 1.6 } },
-          { id: "road-labels", type: "symbol", source: "openmaptiles", "source-layer": "transportation_name",
-            minzoom: 12.2,
+          { id: "road-labels", type: "symbol", source: "basemap_vec", "source-layer": "transportation_name",
+            minzoom: 12.0,
             layout: {
               "symbol-placement": "line",
               "text-field": ["coalesce", ["get", "name:fa"], ["get", "name:latin"], ["get", "name"]],
-              "text-font": ["Noto Sans Regular"],
-              "text-size": ["interpolate", ["linear"], ["zoom"], 12.5, 9.5, 16, 12]
+              "text-font": fReg,
+              "text-size": ["interpolate", ["linear"], ["zoom"], 12.5, 10, 16, 12.5]
             },
             paint: { "text-color": "#fde68a", "text-halo-color": labelHalo, "text-halo-width": 1.6 } },
-          { id: "peak-labels", type: "symbol", source: "openmaptiles", "source-layer": "mountain_peak",
-            minzoom: 7.5,
-            layout: {
-              "text-field": ["concat", "⛰️ ", ["coalesce", ["get", "name:fa"], ["get", "name:latin"], ["get", "name"]]],
-              "text-font": ["Noto Sans Regular"],
-              "text-size": 10.5
-            },
-            paint: { "text-color": "#d6d3d1", "text-halo-color": labelHalo, "text-halo-width": 1.5 } },
-          { id: "place-suburb", type: "symbol", source: "openmaptiles", "source-layer": "place",
-            minzoom: 11.2, filter: ["in", "class", "suburb", "neighbourhood", "quarter", "town"],
+          { id: "place-suburb", type: "symbol", source: "basemap_vec", "source-layer": "place",
+            minzoom: 11.0, filter: ["match", ["get", "class"], ["suburb", "neighbourhood", "quarter", "town"], true, false],
             layout: {
               "text-field": ["coalesce", ["get", "name:fa"], ["get", "name:latin"], ["get", "name"]],
-              "text-font": ["Noto Sans Bold"],
+              "text-font": fBold,
               "text-size": ["interpolate", ["linear"], ["zoom"], 11.5, 10.5, 15, 13]
             },
-            paint: { "text-color": "#cbd5e1", "text-halo-color": labelHalo, "text-halo-width": 1.8 } },
-          { id: "place-city", type: "symbol", source: "openmaptiles", "source-layer": "place",
-            minzoom: 7.5, filter: ["==", "class", "city"],
+            paint: { "text-color": "#e2e8f0", "text-halo-color": labelHalo, "text-halo-width": 1.8 } },
+          { id: "place-city", type: "symbol", source: "basemap_vec", "source-layer": "place",
+            minzoom: 8.5, filter: ["==", ["get", "class"], "city"],
             layout: {
               "text-field": ["coalesce", ["get", "name:fa"], ["get", "name:latin"], ["get", "name"]],
-              "text-font": ["Noto Sans Bold"],
-              "text-size": ["interpolate", ["linear"], ["zoom"], 8, 11.5, 13, 15]
+              "text-font": fBold,
+              "text-size": ["interpolate", ["linear"], ["zoom"], 9, 12, 14, 15]
             },
-            paint: { "text-color": labelMain, "text-halo-color": labelHalo, "text-halo-width": 2.0 } },
-
-          // 8. SUBMERGED RIFT RUINS SHELF (Semi-transparent water over split border roads & towns!)
-          { id: "shallow-rift-mask-fill", type: "fill", source: "shallow-rift-mask-src",
-            paint: { "fill-color": "rgba(4, 34, 56, 0.72)" } },
-
-          // 9. OPAQUE 2226 ABYSSAL OCEAN MASK (Completely hides drifted continents beyond the split!)
-          { id: "deep-ocean-mask-fill", type: "fill", source: "deep-ocean-mask-src",
-            paint: { "fill-color": oceanDeep } },
-
-          // 10. CONTINENTAL SHELF GLOW & TECTONIC RIFT COASTLINE RIM
-          { id: "rift-shelf-glow", type: "line", source: "rift-edge-src",
-            paint: { "line-color": "rgba(56, 189, 215, 0.28)", "line-width": 10 } },
-          { id: "rift-shore-line", type: "line", source: "rift-edge-src",
-            paint: { "line-color": "rgba(107, 228, 220, 0.65)", "line-width": 1.8 } },
-
-          // 11. 13 OTHER SEPARATED TECTONIC PLATES IN EXACT 2226 DRIFTED POSITIONS!
-          { id: "drifted-neighbors-fill", type: "fill", source: "drifted-neighbors-src",
-            maxzoom: 10.5,
-            paint: { "fill-color": ["get", "fillCol"], "fill-opacity": 0.92 } },
-          { id: "drifted-neighbors-line", type: "line", source: "drifted-neighbors-src",
-            maxzoom: 10.5,
-            paint: { "line-color": "rgba(145,215,215,0.38)", "line-width": 0.9 } },
-
-          // 12. 2226 CRISIS CITY BEACONS (Macro view z < 11.8 — tap to dive into real 3D streets!)
-          { id: "fz-cities-dot", type: "circle", source: "fz-cities-src",
-            maxzoom: 11.8,
+            paint: { "text-color": labelMain, "text-halo-color": labelHalo, "text-halo-width": 2.0 } }
+        );
+      } else {
+        // Failsafe Styled Raster with warm 2226 apocalyptic sepia/ash grading!
+        sources.basemap_raster = provider.source;
+        layers.push(
+          { id: "raster-base", type: "raster", source: "basemap_raster",
             paint: {
-              "circle-radius": ["case", ["==", ["get", "tier"], 1], 6, 4.2],
-              "circle-color": "#051422",
-              "circle-stroke-width": 2.2,
-              "circle-stroke-color": ["get", "col"]
+              "raster-brightness-min": night ? 0.04 : 0.14,
+              "raster-brightness-max": night ? 0.88 : 1.0,
+              "raster-contrast": 0.25,
+              "raster-saturation": -0.35,
+              "raster-hue-rotate": 18
             } },
-          { id: "fz-cities-label", type: "symbol", source: "fz-cities-src",
-            maxzoom: 11.8,
-            layout: {
-              "text-field": ["get", "label"],
-              "text-font": ["Noto Sans Bold"],
-              "text-size": ["case", ["==", ["get", "tier"], 1], 12, 10.5],
-              "text-offset": [0, -1.25],
-              "text-anchor": "bottom"
-            },
-            paint: { "text-color": "#fffbeb", "text-halo-color": "#020a12", "text-halo-width": 2.2 } },
+          { id: "raster-apoc-tint", type: "background",
+            paint: { "background-color": night ? "rgba(62,42,22,0.16)" : "rgba(115,82,42,0.20)" } }
+        );
+      }
 
-          // 13. 40 ICONIC LANDMARKS & NATURAL WONDERS ("بقایای ..." & "... سابق") — CLICKABLE FOR LIQUID GLASS EDUCATIONAL CARD!
-          { id: "fz-landmarks-halo", type: "circle", source: "fz-landmarks-src",
-            paint: {
-              "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 9, 12, 13],
-              "circle-color": ["case", ["==", ["get", "status"], "former"], "rgba(244,93,93,0.22)", "rgba(245,193,93,0.22)"],
-              "circle-stroke-width": 1.4,
-              "circle-stroke-color": ["case", ["==", ["get", "status"], "former"], "#f45d5d", "#f5c15d"]
-            } },
-          { id: "fz-landmarks-dot", type: "circle", source: "fz-landmarks-src",
-            paint: {
-              "circle-radius": 4.5,
-              "circle-color": ["case", ["==", ["get", "status"], "former"], "#f45d5d", "#f5c15d"],
-              "circle-stroke-width": 1.5,
-              "circle-stroke-color": "#04121f"
-            } },
-          { id: "fz-landmarks-label", type: "symbol", source: "fz-landmarks-src",
-            minzoom: 4.5,
-            layout: {
-              "text-field": ["get", "chip"],
-              "text-font": ["Noto Sans Bold"],
-              "text-size": ["interpolate", ["linear"], ["zoom"], 5, 10.5, 12, 12.5],
-              "text-offset": [0, 1.35],
-              "text-anchor": "top",
-              "text-allow-overlap": false
-            },
-            paint: {
-              "text-color": ["case", ["==", ["get", "status"], "former"], "#fecaca", "#fef08a"],
-              "text-halo-color": "#030c16",
-              "text-halo-width": 2.2
-            } }
-        ]
+      // Common 2226 Tectonic Plate Masks, 28m Submerged Flood Zones, Country Borders & Drifted Neighbor Continents!
+      layers.push(
+        { id: "flood-zones-fill", type: "fill", source: "flood-zones-src",
+          paint: { "fill-color": "rgba(5, 52, 84, 0.68)" } },
+        { id: "flood-zones-seawall", type: "line", source: "flood-zones-src",
+          paint: { "line-color": "#38bdf8", "line-width": 2.6, "line-dasharray": [4, 2] } },
+        { id: "plate-borders-fill", type: "fill", source: "plate-borders-src",
+          paint: {
+            "fill-color": ["get", "fillCol"],
+            "fill-opacity": ["interpolate", ["linear"], ["zoom"], 5, 0.16, 11.5, 0.0]
+          } },
+        { id: "plate-borders-line", type: "line", source: "plate-borders-src",
+          paint: {
+            "line-color": ["get", "lineCol"],
+            "line-width": ["interpolate", ["linear"], ["zoom"], 4, 1.4, 10, 2.0, 14, 0.6],
+            "line-opacity": ["interpolate", ["linear"], ["zoom"], 5, 0.85, 13, 0.22]
+          } },
+        { id: "shallow-rift-mask-fill", type: "fill", source: "shallow-rift-mask-src",
+          paint: { "fill-color": "rgba(4, 34, 56, 0.72)" } },
+        { id: "deep-ocean-mask-fill", type: "fill", source: "deep-ocean-mask-src",
+          paint: { "fill-color": oceanDeep } },
+        { id: "rift-shelf-glow", type: "line", source: "rift-edge-src",
+          paint: { "line-color": "rgba(56, 189, 215, 0.30)", "line-width": 10 } },
+        { id: "rift-shore-line", type: "line", source: "rift-edge-src",
+          paint: { "line-color": "rgba(107, 228, 220, 0.70)", "line-width": 1.9 } },
+        { id: "drifted-neighbors-fill", type: "fill", source: "drifted-neighbors-src",
+          maxzoom: 10.5,
+          paint: { "fill-color": ["get", "fillCol"], "fill-opacity": 0.92 } },
+        { id: "drifted-neighbors-line", type: "line", source: "drifted-neighbors-src",
+          maxzoom: 10.5,
+          paint: { "line-color": "rgba(145,215,215,0.38)", "line-width": 0.9 } }
+      );
+
+      return {
+        version: 8,
+        name: "Fault Zero 2226 Post-Apocalyptic",
+        light: {
+          anchor: "viewport",
+          color: night ? "#ffd9a0" : "#fff4d6",
+          intensity: night ? 0.55 : 0.68,
+          position: [1.4, 210, 38]
+        },
+        glyphs: provider.glyphs,
+        sources,
+        layers
       };
     }
 
     // ===================== DYNAMIC GEOJSON GENERATORS FOR ACTIVE SEPARATED PLATE =====================
     function buildPlateGeoJSONs(bid) {
       const pm = PLATE_MASKS_V7[bid] || { dry: [], shallow: [] };
-
-      // 1. Shallow rift mask (world minus dry holes)
       const shallowMask = pm.dry.length
         ? { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [WORLD_RING_CCW, ...pm.dry] } }] }
         : EMPTY_FC;
-
-      // 2. Deep abyssal ocean mask (world minus shallow holes)
       const deepMask = pm.shallow.length
         ? { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [WORLD_RING_CCW, ...pm.shallow] } }] }
         : EMPTY_FC;
-
-      // 3. Rift edge shoreline lines
       const riftEdge = {
         type: "FeatureCollection",
         features: pm.dry.map(r => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: r } }))
       };
 
-      // 4. Country borders inside active plate
       const borderFeats = [];
       for (const c of (countriesByPlate[bid] || [])) {
         const isMine = c.id === state.homeId;
@@ -469,7 +545,6 @@
         }
       }
 
-      // 5. 13 Neighboring Separated Plates in EXACT 2226 Drifted Positions
       const neighFeats = [];
       if (state.driftP > 0.01) {
         const P_actT = transpose3(FZ.getPlateMatrix(bid, state.driftP));
@@ -502,50 +577,21 @@
         }
       }
 
-      // 6. Flooded Coastal Districts on active plate
       const floodFeats = FLOOD_ZONES.filter(fz => fz.b === bid).map(fz => ({
         type: "Feature",
         properties: { label: fz.label },
         geometry: { type: "Polygon", coordinates: [fz.poly] }
       }));
 
-      // 7. Cities on active plate
-      const cityFeats = (citiesByPlate[bid] || []).map(ct => {
-        const pct = getCityRecoveryPct(ct);
-        const col = pct >= 80 ? "#4ade80" : (pct >= 45 ? "#38bdf8" : (ct.flooded ? "#38bdf8" : "#f45d5d"));
-        const tag = pct >= 80 ? "✨" : (pct >= 45 ? "🛠️" : (ct.flooded ? "🌊" : "🚨"));
-        return {
-          type: "Feature",
-          properties: { id: ct.id, name: ct.name, tier: ct.tier, col, label: `${tag} ${ct.name}` },
-          geometry: { type: "Point", coordinates: [ct.lng, ct.lat] }
-        };
-      });
-
-      // 8. Iconic Landmarks & Natural Wonders on active plate
-      const lmFeats = WORLD_LANDMARKS.filter(lm => lm.b === bid).map(lm => {
-        const ic = lm.status === "former" ? "🌊"
-          : lm.cat === "mountain" ? "⛰️"
-          : lm.cat === "forest" ? "🌲"
-          : lm.cat === "bridge" ? "🌉"
-          : lm.cat === "river" ? "💧" : "🏛️";
-        return {
-          type: "Feature",
-          properties: { id: lm.id, status: lm.status, chip: `${ic} ${lm.name}` },
-          geometry: { type: "Point", coordinates: [lm.lng, lm.lat] }
-        };
-      });
-
       return {
         shallowMask, deepMask, riftEdge,
         plateBorders: { type: "FeatureCollection", features: borderFeats },
         driftedNeighbors: { type: "FeatureCollection", features: neighFeats },
-        floodZones: { type: "FeatureCollection", features: floodFeats },
-        citiesFC: { type: "FeatureCollection", features: cityFeats },
-        landmarksFC: { type: "FeatureCollection", features: lmFeats }
+        floodZones: { type: "FeatureCollection", features: floodFeats }
       };
     }
 
-    // ===================== LIVE PROCEDURAL AMBIENT LIFE CACHE (Waves, Sea Creatures, Convoys, Flyers, Animals) =====================
+    // ===================== LIVE AMBIENT LIFE CACHE =====================
     const ambientCache = new Map();
     function getPlateAmbient(bid) {
       if (ambientCache.has(bid)) return ambientCache.get(bid);
@@ -557,7 +603,6 @@
       const seaCreatures = [];
       const wildAnimals = [];
 
-      // Sample coastal waves & offshore sea creatures directly from dry plate boundary
       for (const ring of pm.dry) {
         if (ring.length < 8) continue;
         const step = Math.max(2, Math.floor(ring.length / 40));
@@ -566,7 +611,6 @@
           const dx = p1[0] - p0[0], dy = p1[1] - p0[1];
           const L = Math.hypot(dx, dy);
           if (L < 0.08 || L > 8) continue;
-          // Since dry rings are CW oriented, outward normal is (-dy/L, +dx/L)
           const nx = -dy / L, ny = dx / L;
           coastWaves.push({ x0: p0[0], y0: p0[1], x1: p1[0], y1: p1[1], nx, ny, phase: rng() * 6.28 });
           if (seaCreatures.length < 18 && rng() < 0.34) {
@@ -589,7 +633,6 @@
         }
       }
 
-      // Wilderness animals scattered across non-urban country interiors (NO labels!)
       for (const c of (countriesByPlate[bid] || [])) {
         if (wildAnimals.length >= 52) break;
         const nPack = 2 + Math.floor(rng() * 2);
@@ -616,7 +659,6 @@
       return data;
     }
 
-    // Per-city live actors (military convoys, 2226 flyers, smoke plumes, urban dogs/cats/birds)
     const cityActorsCache = new Map();
     function getCityActors(city) {
       if (cityActorsCache.has(city.id)) return cityActorsCache.get(city.id);
@@ -653,27 +695,26 @@
           phase: rng() * 6.28
         };
       });
-      // Urban 2226 post-apocalyptic dogs, alley cats & birds (NO text labels!)
       const urbanAnimals = [];
-      for (let i = 0; i < 10; i++) {
-        urbanAnimals.push({ kind: "dog", lng: city.lng + (rng() - 0.5) * radLng * 1.1, lat: city.lat + (rng() - 0.5) * radLat * 1.1, ang: rng() * 6.28, spd: 0.00022, phase: rng() * 6.28, extra: rng() < 0.5 });
-      }
-      for (let i = 0; i < 10; i++) {
-        urbanAnimals.push({ kind: "cat", lng: city.lng + (rng() - 0.5) * radLng * 1.1, lat: city.lat + (rng() - 0.5) * radLat * 1.1, ang: rng() * 6.28, spd: 0.00018, phase: rng() * 6.28, extra: rng() < 0.5 ? "#38bdf8" : "#fde047" });
-      }
-      for (let i = 0; i < 14; i++) {
-        urbanAnimals.push({ kind: "bird", lng: city.lng + (rng() - 0.5) * radLng * 1.3, lat: city.lat + (rng() - 0.5) * radLat * 1.3, ang: rng() * 6.28, spd: 0.00052, phase: rng() * 6.28, extra: rng() < 0.5 ? "#94a3b8" : "#475569" });
-      }
+      for (let i = 0; i < 10; i++) urbanAnimals.push({ kind: "dog", lng: city.lng + (rng() - 0.5) * radLng * 1.1, lat: city.lat + (rng() - 0.5) * radLat * 1.1, ang: rng() * 6.28, spd: 0.00022, phase: rng() * 6.28, extra: rng() < 0.5 });
+      for (let i = 0; i < 10; i++) urbanAnimals.push({ kind: "cat", lng: city.lng + (rng() - 0.5) * radLng * 1.1, lat: city.lat + (rng() - 0.5) * radLat * 1.1, ang: rng() * 6.28, spd: 0.00018, phase: rng() * 6.28, extra: rng() < 0.5 ? "#38bdf8" : "#fde047" });
+      for (let i = 0; i < 14; i++) urbanAnimals.push({ kind: "bird", lng: city.lng + (rng() - 0.5) * radLng * 1.3, lat: city.lat + (rng() - 0.5) * radLat * 1.3, ang: rng() * 6.28, spd: 0.00052, phase: rng() * 6.28, extra: rng() < 0.5 ? "#94a3b8" : "#475569" });
 
       const obj = { smokes, flyers, convoys, urbanAnimals, radLat, radLng, fxBursts: [] };
       cityActorsCache.set(city.id, obj);
       return obj;
     }
 
-    // ===================== MAPLIBRE INSTANCE & LIFECYCLE =====================
+    // ===================== MAPLIBRE INSTANCE + AUTOMATIC PROVIDER FALLBACK =====================
     let map = null;
     let mapLoaded = false;
+    let initInProgress = false;
     let rtlRegistered = false;
+    let currentProvider = null;
+    const failedProviders = new Set();
+    let tileErrorCount = 0;
+    let hasReceivedVectorTile = false;
+
     let activeCountry = null;
     let activeBlockId = "middle_east";
     let focusedCity = null;
@@ -687,7 +728,7 @@
     let isProgrammaticMove = false;
     let W = window.innerWidth, H = window.innerHeight;
 
-    function getMinExitMapZoom() { return W < 640 ? 3.05 : 3.85; } // MapLibre z = 256px-Mercator z - 1.0
+    function getMinExitMapZoom() { return W < 640 ? 3.05 : 3.85; }
 
     function resizeFx() {
       const dpr = Math.min(1.5, window.devicePixelRatio || 1);
@@ -709,16 +750,49 @@
       map.getSource("plate-borders-src")?.setData(g.plateBorders);
       map.getSource("drifted-neighbors-src")?.setData(g.driftedNeighbors);
       map.getSource("flood-zones-src")?.setData(g.floodZones);
-      map.getSource("fz-cities-src")?.setData(g.citiesFC);
-      map.getSource("fz-landmarks-src")?.setData(g.landmarksFC);
     }
 
-    function ensureMap(initLng, initLat, initMapZ) {
-      if (map) return true;
-      if (typeof window.maplibregl === "undefined") {
-        callbacks.toast?.("⚠️ کتابخانه نقشه وکتوری هنوز لود نشده؛ اینترنت را چک کن و دوباره امتحان کن.");
-        return false;
+    async function switchToNextProvider() {
+      if (!currentProvider || currentProvider.id === "carto_raster") return;
+      failedProviders.add(currentProvider.id);
+      const next = await probeVectorProvider(failedProviders);
+      currentProvider = next;
+      tileErrorCount = 0;
+      hasReceivedVectorTile = false;
+      if (map) {
+        mapLoaded = false;
+        map.setStyle(buildApocStyle(currentProvider, nightTheme));
+        callbacks.toast?.(`🔄 اتصال نقشه به سرور جایگزین (${currentProvider.label}) برقرار شد.`);
       }
+      syncCityUi();
+    }
+
+    async function ensureMapAsync(initLng, initLat, initMapZ, smoothDive, targetMz) {
+      if (map) {
+        map.resize();
+        isProgrammaticMove = true;
+        map.jumpTo({ center: [initLng, initLat], zoom: initMapZ, pitch: 0, bearing: 0 });
+        if (mapLoaded) applyPlateDataToMap();
+        if (smoothDive) {
+          const destLng = focusedCity ? focusedCity.lng : initLng;
+          const destLat = focusedCity ? focusedCity.lat : initLat;
+          setTimeout(() => {
+            if (!state.cityMode || !map) return;
+            flyMapTo(destLng, destLat, targetMz, pitch3D ? 46 : 0, 1250);
+          }, 50);
+        } else {
+          setTimeout(() => { isProgrammaticMove = false; }, 120);
+        }
+        return;
+      }
+      if (initInProgress) return;
+      if (typeof window.maplibregl === "undefined") {
+        callbacks.toast?.("⚠️ کتابخانه نقشه وکتوری هنوز لود نشده؛ چند ثانیه صبر کن و دوباره امتحان کن.");
+        return;
+      }
+      initInProgress = true;
+      callbacks.toast?.("🛰️ در حال اتصال به سرور نقشهٔ وکتوری ۳D...");
+
       if (!rtlRegistered) {
         rtlRegistered = true;
         try {
@@ -729,9 +803,13 @@
         } catch {}
       }
 
+      currentProvider = await probeVectorProvider(failedProviders);
+      initInProgress = false;
+      if (!state.cityMode) return;
+
       map = new window.maplibregl.Map({
         container: mapContainer,
-        style: buildApocVectorStyle(nightTheme),
+        style: buildApocStyle(currentProvider, nightTheme),
         center: [initLng, initLat],
         zoom: initMapZ,
         minZoom: 2.6,
@@ -751,34 +829,45 @@
       map.on("style.load", () => {
         mapLoaded = true;
         applyPlateDataToMap();
+        syncCityUi();
       });
 
-      let tileWarned = false;
-      map.on("error", e => {
-        if (!tileWarned && e?.error?.message && /fetch|network|failed/i.test(e.error.message)) {
-          tileWarned = true;
-          callbacks.toast?.("⚠️ دریافت داده‌های وکتوری کند یا مسدود است؛ در صورت نیاز VPN را بررسی کن.");
+      map.on("sourcedata", e => {
+        if (e.sourceId === "basemap_vec" && e.tile && e.tile.state === "loaded") {
+          hasReceivedVectorTile = true;
         }
       });
+
+      // Automatic runtime failover if a vector provider's tiles fail after TileJSON succeeded!
+      map.on("error", e => {
+        if (currentProvider && currentProvider.kind === "vector" && (e.sourceId === "basemap_vec" || !hasReceivedVectorTile)) {
+          tileErrorCount++;
+          if (tileErrorCount === 5 && !hasReceivedVectorTile) {
+            switchToNextProvider();
+          }
+        }
+      });
+
+      // Safety watchdog: if 6.5s after entering vector mode 0 tiles loaded, switch automatically to fallback!
+      setTimeout(() => {
+        if (state.cityMode && map && currentProvider && currentProvider.kind === "vector" && !hasReceivedVectorTile) {
+          switchToNextProvider();
+        }
+      }, 6500);
 
       map.on("move", () => {
         if (!state.cityMode) return;
         const c = map.getCenter();
         const mz = map.getZoom();
-        // Smooth exit back to 3D Globe when user pinches/scrolls out past threshold
         if (!isProgrammaticMove && (performance.now() - enteredAt) > 650 && mz <= getMinExitMapZoom()) {
           exitToMatchingGlobe(false);
           return;
         }
-        // Update focused city when panning
         const near = findNearestCityOnPlate(c.lng, c.lat, activeBlockId);
-        if (near && (!focusedCity || focusedCity.id !== near.id)) {
-          focusedCity = near;
-        }
-        // Auto-apply gentle 3D architectural tilt when zoomed into buildings if pitch3D is active
-        if (pitch3D && !isProgrammaticMove && mz >= 13.0 && map.getPitch() < 35) {
+        if (near && (!focusedCity || focusedCity.id !== near.id)) focusedCity = near;
+        if (pitch3D && currentProvider?.kind === "vector" && !isProgrammaticMove && mz >= 12.8 && map.getPitch() < 35) {
           map.easeTo({ pitch: 45, duration: 450 });
-        } else if (mz < 11.2 && map.getPitch() > 4 && !isProgrammaticMove) {
+        } else if (mz < 11.0 && map.getPitch() > 4 && !isProgrammaticMove) {
           map.easeTo({ pitch: 0, duration: 350 });
         }
         syncCityUi();
@@ -789,51 +878,63 @@
         hoverLngLat = e.lngLat;
       });
 
-      // Click handling: 1) Landmark Educational Card, 2) Macro City Dive, 3) Street-level Construction!
+      // Click handling: 1) 40 Landmarks (hit-tested cleanly in screen pixels), 2) Macro Cities, 3) Street Construction!
       map.on("click", e => {
         if (!state.cityMode || !mapLoaded) return;
-        // 1. Check Iconic Landmark click -> Open Liquid Glass Educational Card!
-        const lmHits = map.queryRenderedFeatures(e.point, { layers: ["fz-landmarks-halo", "fz-landmarks-dot", "fz-landmarks-label"] });
-        if (lmHits && lmHits.length) {
-          const lmId = lmHits[0].properties.id;
-          const lm = WORLD_LANDMARKS.find(x => x.id === lmId);
-          if (lm) { openLandmarkPopover(lm); return; }
-        }
+        const px = e.point.x, py = e.point.y;
 
-        // 2. Check Macro City click -> Smooth 3D dive into real city streets!
-        if (map.getZoom() < 11.8) {
-          const ctHits = map.queryRenderedFeatures(e.point, { layers: ["fz-cities-dot", "fz-cities-label"] });
-          if (ctHits && ctHits.length) {
-            const cid = ctHits[0].properties.id;
-            const ct = (citiesByPlate[activeBlockId] || []).find(x => x.id === cid);
-            if (ct) {
-              closeLandmarkPopover();
-              focusedCity = ct;
-              buildBarOpen = true;
-              flyMapTo(ct.lng, ct.lat, 14.3, pitch3D ? 48 : 0, 1250);
-              const cr = getCrisisForCity(ct);
-              callbacks.toast?.(`🏙️ ${ct.name} — ${cr.badge}`);
-              return;
-            }
+        // 1. Check 40 Iconic Landmarks on active plate (28px hit radius)
+        let hitLm = null, bestLmD = 28;
+        for (const lm of WORLD_LANDMARKS) {
+          if (lm.b !== activeBlockId) continue;
+          const pt = map.project([lm.lng, lm.lat]);
+          const d = Math.hypot(pt.x - px, pt.y - py);
+          if (d < bestLmD) { bestLmD = d; hitLm = lm; }
+        }
+        if (hitLm) { openLandmarkPopover(hitLm); return; }
+
+        // 2. Check Macro City Beacons (z < 11.6)
+        if (map.getZoom() < 11.6) {
+          let hitCity = null, bestCtD = 30;
+          for (const ct of (citiesByPlate[activeBlockId] || [])) {
+            if (ct.tier === 2 && map.getZoom() < 5.0) continue;
+            const pt = map.project([ct.lng, ct.lat]);
+            const d = Math.hypot(pt.x - px, pt.y - py);
+            if (d < bestCtD) { bestCtD = d; hitCity = ct; }
+          }
+          if (hitCity) {
+            closeLandmarkPopover();
+            focusedCity = hitCity;
+            buildBarOpen = true;
+            flyMapTo(hitCity.lng, hitCity.lat, 14.3, (pitch3D && currentProvider?.kind === "vector") ? 48 : 0, 1250);
+            const cr = getCrisisForCity(hitCity);
+            callbacks.toast?.(`🏙️ ${hitCity.name} — ${cr.badge}`);
+            return;
           }
           closeLandmarkPopover();
           return;
         }
 
-        // 3. Street-level interaction (Inspect or Build 2226 Structure on exact real GPS coordinate!)
+        // 3. Street-level GPS construction!
         closeLandmarkPopover();
-        if (activeTool !== "pan") {
-          placeBuildingAtGPS(e.lngLat.lng, e.lngLat.lat);
-        }
+        if (activeTool !== "pan") placeBuildingAtGPS(e.lngLat.lng, e.lngLat.lat);
       });
 
-      // Pointer cursor over interactive landmarks & cities
-      for (const lid of ["fz-landmarks-halo", "fz-landmarks-dot", "fz-landmarks-label", "fz-cities-dot", "fz-cities-label"]) {
-        map.on("mouseenter", lid, () => { if (activeTool === "pan") map.getCanvas().style.cursor = "pointer"; });
-        map.on("mouseleave", lid, () => { map.getCanvas().style.cursor = activeTool === "pan" ? "grab" : "crosshair"; });
+      if (smoothDive) {
+        const destLng = focusedCity ? focusedCity.lng : initLng;
+        const destLat = focusedCity ? focusedCity.lat : initLat;
+        setTimeout(() => {
+          if (!state.cityMode || !map) return;
+          flyMapTo(destLng, destLat, targetMz, (pitch3D && currentProvider?.kind === "vector") ? 46 : 0, 1300);
+          if (focusedCity) {
+            const cr = getCrisisForCity(focusedCity);
+            callbacks.toast?.(`🏙️ ${focusedCity.name} · ${cr.badge} (${currentProvider.label})`);
+          }
+        }, 120);
+      } else {
+        setTimeout(() => { isProgrammaticMove = false; }, 160);
       }
-
-      return true;
+      syncCityUi();
     }
 
     function flyMapTo(lng, lat, targetMz, targetPitch = 0, dur = 1100) {
@@ -905,20 +1006,15 @@
 
       const arr = state.cityBuildsV7[focusedCity.id] = state.cityBuildsV7[focusedCity.id] || [];
       arr.push({ type: activeTool, lng: +lng.toFixed(5), lat: +lat.toFixed(5), t: performance.now() });
-      // Sync count to globe.js legacy badge counter so 3D globe ring turns blue/green!
       state.cityBuilds[focusedCity.id] = state.cityBuilds[focusedCity.id] || {};
       state.cityBuilds[focusedCity.id][`${arr.length}`] = activeTool;
       persistBuilds();
 
       const actors = getCityActors(focusedCity);
       actors.fxBursts.push({ lng, lat, col: def.col, t0: performance.now() });
-      if (activeTool === "depot") {
-        actors.convoys.push({ lng, lat, ang: Math.random() * 6.28, spd: 0.0008, kind: "apc", phase: Math.random() * 6 });
-      } else if (activeTool === "water") {
-        actors.convoys.push({ lng, lat, ang: Math.random() * 6.28, spd: 0.0007, kind: "tanker", phase: Math.random() * 6 });
-      }
+      if (activeTool === "depot") actors.convoys.push({ lng, lat, ang: Math.random() * 6.28, spd: 0.0008, kind: "apc", phase: Math.random() * 6 });
+      else if (activeTool === "water") actors.convoys.push({ lng, lat, ang: Math.random() * 6.28, spd: 0.0007, kind: "tanker", phase: Math.random() * 6 });
 
-      applyPlateDataToMap();
       callbacks.syncHud?.();
       syncCityUi();
       const pct = getCityRecoveryPct(focusedCity);
@@ -927,11 +1023,10 @@
         : `${def.icon} «${def.name}» در ${focusedCity.name} ساخته شد! (آبادانی: ${fa(pct)}٪)`);
     }
 
-    // ===================== LIVE FX OVERLAY DRAWING HELPERS (Vehicles, Flyers, Animals, Sea Creatures, Builds) =====================
+    // ===================== LIVE FX OVERLAY DRAWING HELPERS =====================
     function drawVehicle(x, y, ang, len, kind, now, phase) {
       const w = len * 0.48;
       fctx.save(); fctx.translate(x, y); fctx.rotate(ang);
-      // Headlight cone
       const hl = len * 2.1;
       const g = fctx.createLinearGradient(len * 0.4, 0, len * 0.4 + hl, 0);
       g.addColorStop(0, kind === "tanker" ? "rgba(186,230,253,0.48)" : "rgba(255,244,195,0.52)");
@@ -1067,7 +1162,7 @@
       fctx.restore();
     }
 
-    // ===================== LIVE 60 FPS TACTICAL FX OVERLAY LOOP =====================
+    // ===================== LIVE 60 FPS TACTICAL FX + NATIVE PERSIAN LANDMARKS & CITY BEACONS =====================
     let lastFxT = performance.now();
     function renderFx(now) {
       const dt = Math.min(0.05, (now - lastFxT) / 1000);
@@ -1127,37 +1222,30 @@
           }
         }
 
-        // 3. FOCUSED CITY LIVE POST-APOCALYPTIC ACTORS & PLAYER-BUILT GPS MEGASTRUCTURES (z >= 10.5!)
+        // 3. FOCUSED CITY LIVE ACTORS & PLAYER-BUILT GPS MEGASTRUCTURES (z >= 10.5!)
         if (focusedCity && mz >= 10.5) {
           const actors = getCityActors(focusedCity);
           const builtList = state.cityBuildsV7[focusedCity.id] || [];
 
-          // 3a. Player-built GPS-anchored 2226 Structures!
           for (const b of builtList) {
             const pt = map.project([b.lng, b.lat]);
             if (pt.x < -50 || pt.x > W + 50 || pt.y < -50 || pt.y > H + 50) continue;
             const def = BUILD_DEFS[b.type];
             if (!def) continue;
             const r = Math.max(9, Math.min(24, (mz - 9.5) * 3.1));
-            // Glowing operational aura ring
             if (def.auraM > 0) {
               const pulse = (tSec * 0.55 + b.lng) % 1;
-              fctx.strokeStyle = def.col;
-              fctx.globalAlpha = (1 - pulse) * 0.55;
-              fctx.lineWidth = 1.6;
+              fctx.strokeStyle = def.col; fctx.globalAlpha = (1 - pulse) * 0.55; fctx.lineWidth = 1.6;
               fctx.beginPath(); fctx.arc(pt.x, pt.y, r * (1.2 + pulse * 2.2), 0, Math.PI * 2); fctx.stroke();
               fctx.globalAlpha = 1;
             }
-            // Fortified hexagonal base pad + icon
-            fctx.fillStyle = "rgba(6, 20, 34, 0.92)";
-            fctx.strokeStyle = def.col; fctx.lineWidth = 2.2;
+            fctx.fillStyle = "rgba(6, 20, 34, 0.92)"; fctx.strokeStyle = def.col; fctx.lineWidth = 2.2;
             fctx.beginPath(); fctx.arc(pt.x, pt.y, r, 0, Math.PI * 2); fctx.fill(); fctx.stroke();
             fctx.font = `${Math.round(r * 1.05)}px sans-serif`;
             fctx.textAlign = "center"; fctx.textBaseline = "middle";
             fctx.fillText(def.icon, pt.x, pt.y + 1);
           }
 
-          // 3b. Rising Post-Apocalyptic Smoke Plumes (diminish as player rebuilds the city!)
           const recPct = getCityRecoveryPct(focusedCity);
           const smokeCount = Math.max(2, Math.round(actors.smokes.length * (1 - recPct / 120)));
           for (let i = 0; i < smokeCount; i++) {
@@ -1170,7 +1258,6 @@
             fctx.beginPath(); fctx.arc(pt.x + u * 34, pt.y - u * 44, r, 0, Math.PI * 2); fctx.fill();
           }
 
-          // 3c. Military & Emergency Convoys patrolling city streets (z >= 11.8)
           if (mz >= 11.8) {
             const vLen = Math.max(6, Math.min(22, (mz - 10.6) * 2.8));
             for (const cv of actors.convoys) {
@@ -1185,7 +1272,6 @@
             }
           }
 
-          // 3d. 2226 Flying Vehicles & Military VTOLs over skyline (z >= 11.6)
           if (mz >= 11.6) {
             const fSz = Math.max(5.5, Math.min(18, (mz - 10.2) * 2.2));
             for (const fl of actors.flyers) {
@@ -1201,7 +1287,6 @@
             }
           }
 
-          // 3e. 2226 Urban Post-Apocalyptic Dogs, Alley Cats & Birds at deep street zoom (z >= 14.0, tiny realistic scale, NO labels!)
           if (mz >= 14.0) {
             for (const a of actors.urbanAnimals) {
               a.ang += Math.sin(tSec * 1.4 + a.phase) * dt * (a.kind === "bird" ? 1.5 : 0.9);
@@ -1219,7 +1304,6 @@
             }
           }
 
-          // 3f. Construction Shockwave FX
           for (let i = actors.fxBursts.length - 1; i >= 0; i--) {
             const fx = actors.fxBursts[i];
             const u = (now - fx.t0) / 1100;
@@ -1229,7 +1313,6 @@
             fctx.beginPath(); fctx.arc(pt.x, pt.y, 12 + u * 64, 0, Math.PI * 2); fctx.stroke(); fctx.restore();
           }
 
-          // 3g. Live Blueprint Hover Preview when a build tool is selected
           if (activeTool !== "pan" && hoverLngLat && mz >= 11.8) {
             const def = BUILD_DEFS[activeTool];
             const pt = map.project([hoverLngLat.lng, hoverLngLat.lat]);
@@ -1245,6 +1328,73 @@
             fctx.restore();
           }
         }
+
+        // 4. MACRO 2226 CRISIS CITY BEACONS (Native Crisp Persian RTL — zero glyph server dependency!)
+        if (mz < 11.6) {
+          const alpha = Math.max(0, Math.min(1, (11.6 - mz) / 1.4));
+          fctx.save();
+          fctx.textAlign = "center"; fctx.textBaseline = "middle";
+          for (const ct of (citiesByPlate[activeBlockId] || [])) {
+            if (ct.tier === 2 && mz < 5.0) continue;
+            const pt = map.project([ct.lng, ct.lat]);
+            if (pt.x < -70 || pt.x > W + 70 || pt.y < -30 || pt.y > H + 30) continue;
+            const pct = getCityRecoveryPct(ct);
+            const col = pct >= 80 ? "#4ade80" : (pct >= 45 ? "#38bdf8" : (ct.flooded ? "#38bdf8" : "#f45d5d"));
+            const tag = pct >= 80 ? "✨" : (pct >= 45 ? "🛠️" : (ct.flooded ? "🌊" : "🚨"));
+
+            const pulse = (tSec * 0.72 + ct.lng * 0.17) % 1;
+            fctx.strokeStyle = col; fctx.globalAlpha = alpha * (1 - pulse) * 0.65; fctx.lineWidth = 1.5;
+            fctx.beginPath(); fctx.arc(pt.x, pt.y, (ct.tier === 1 ? 6 : 4) + pulse * (ct.tier === 1 ? 17 : 11), 0, Math.PI * 2); fctx.stroke();
+
+            fctx.globalAlpha = alpha;
+            fctx.fillStyle = "rgba(4,14,24,0.92)";
+            fctx.beginPath(); fctx.arc(pt.x, pt.y, ct.tier === 1 ? 5.2 : 3.6, 0, Math.PI * 2); fctx.fill();
+            fctx.strokeStyle = col; fctx.lineWidth = 1.8; fctx.stroke();
+
+            fctx.font = ct.tier === 1 ? "800 11.5px Tahoma,sans-serif" : "700 10px Tahoma,sans-serif";
+            fctx.strokeStyle = "rgba(2,10,18,0.95)"; fctx.lineWidth = 3.6;
+            const label = `${tag} ${ct.name}`;
+            fctx.strokeText(label, pt.x, pt.y - 13);
+            fctx.fillStyle = ct.tier === 1 ? "#fffbeb" : "#d8f0f2";
+            fctx.fillText(label, pt.x, pt.y - 13);
+          }
+          fctx.restore();
+        }
+
+        // 5. 40 ICONIC LANDMARKS & NATURAL WONDERS ("بقایای ..." & "... سابق") — ALWAYS CRISP & CLICKABLE!
+        fctx.save();
+        fctx.textAlign = "center"; fctx.textBaseline = "middle";
+        for (const lm of WORLD_LANDMARKS) {
+          if (lm.b !== activeBlockId) continue;
+          const pt = map.project([lm.lng, lm.lat]);
+          if (pt.x < -80 || pt.x > W + 80 || pt.y < -40 || pt.y > H + 40) continue;
+          const isFormer = lm.status === "former";
+          const col = isFormer ? "#f45d5d" : "#f5c15d";
+          const ic = isFormer ? "🌊"
+            : lm.cat === "mountain" ? "⛰️"
+            : lm.cat === "forest" ? "🌲"
+            : lm.cat === "bridge" ? "🌉"
+            : lm.cat === "river" ? "💧" : "🏛️";
+
+          // Glowing diamond/pin beacon
+          const glow = 0.65 + 0.35 * Math.sin(tSec * 3.2 + lm.lng);
+          fctx.fillStyle = isFormer ? `rgba(244,93,93,${(0.24 * glow).toFixed(2)})` : `rgba(245,193,93,${(0.24 * glow).toFixed(2)})`;
+          fctx.beginPath(); fctx.arc(pt.x, pt.y, 12, 0, Math.PI * 2); fctx.fill();
+          fctx.strokeStyle = col; fctx.lineWidth = 1.6; fctx.stroke();
+
+          fctx.fillStyle = col;
+          fctx.beginPath(); fctx.arc(pt.x, pt.y, 4.2, 0, Math.PI * 2); fctx.fill();
+
+          if (mz >= 4.2) {
+            fctx.font = "800 10.8px Tahoma,sans-serif";
+            fctx.strokeStyle = "rgba(3,12,22,0.96)"; fctx.lineWidth = 3.5;
+            const txt = `${ic} ${lm.name}`;
+            fctx.strokeText(txt, pt.x, pt.y + 18);
+            fctx.fillStyle = isFormer ? "#fecaca" : "#fef08a";
+            fctx.fillText(txt, pt.x, pt.y + 18);
+          }
+        }
+        fctx.restore();
       }
       requestAnimationFrame(renderFx);
     }
@@ -1261,10 +1411,10 @@
       const crisis = getCrisisForCity(focusedCity);
       const pct = getCityRecoveryPct(focusedCity);
 
-      const scaleTxt = dispZ >= 15.5 ? "بافت واقعی خیابان‌ها و برج‌های ۳D"
-        : dispZ >= 12.5 ? "نقشه واقعی شهر ۲۲۲۶"
-        : dispZ >= 9.5  ? "بزرگراه‌ها و عوارض واقعی"
-        : "قطعهٔ جداشدهٔ ۲۲۲۶ (v7)";
+      const provTag = currentProvider ? currentProvider.label : "در حال اتصال...";
+      const scaleTxt = dispZ >= 15.0 ? provTag
+        : dispZ >= 12.0 ? `نقشه شهر ۲۲۲۶ · ${provTag}`
+        : `قطعهٔ جداشدهٔ ۲۲۲۶ (v7.1)`;
 
       const prof = activeCountry ? callbacks.getProfile(activeCountry) : { name: BLOCKS[activeBlockId]?.label || "قطعه ۲۲۲۶" };
       const titleEl = document.getElementById("cityChipTitle");
@@ -1283,7 +1433,7 @@
 
       const barEl = document.getElementById("cityBuildBar");
       const toggleBtn = document.getElementById("cityBuildToggle");
-      const showBar = state.cityMode && buildBarOpen && mz >= 11.6;
+      const showBar = state.cityMode && buildBarOpen && mz >= 11.4;
       if (barEl) barEl.classList.toggle("hidden", !showBar);
       if (toggleBtn) toggleBtn.classList.toggle("on", showBar);
 
@@ -1300,7 +1450,6 @@
       }
     }
 
-    // Wire top buttons & build toolbar
     document.getElementById("cityZoomIn").onclick = () => {
       if (map) flyMapTo(map.getCenter().lng, map.getCenter().lat, Math.min(17.6, map.getZoom() + 1.8), map.getPitch(), 380);
     };
@@ -1323,9 +1472,9 @@
       themeBtn.onclick = () => {
         nightTheme = !nightTheme;
         themeBtn.textContent = nightTheme ? "☀️ روز غبارآلود" : "🌙 شب تاکتیکی";
-        if (map) {
+        if (map && currentProvider) {
           mapLoaded = false;
-          map.setStyle(buildApocVectorStyle(nightTheme));
+          map.setStyle(buildApocStyle(currentProvider, nightTheme));
         }
       };
     }
@@ -1336,7 +1485,7 @@
         if (map.getZoom() < 12.8) {
           focusedCity = findNearestCityOnPlate(map.getCenter().lng, map.getCenter().lat, activeBlockId);
           buildBarOpen = true;
-          if (focusedCity) flyMapTo(focusedCity.lng, focusedCity.lat, 14.4, pitch3D ? 48 : 0, 1050);
+          if (focusedCity) flyMapTo(focusedCity.lng, focusedCity.lat, 14.4, (pitch3D && currentProvider?.kind === "vector") ? 48 : 0, 1050);
         } else {
           buildBarOpen = !buildBarOpen;
           syncCityUi();
@@ -1363,7 +1512,7 @@
 
     document.getElementById("exitCityBtn").onclick = () => exitToMatchingGlobe(true);
 
-    // ===================== PUBLIC ENTRY / EXIT API FOR GLOBE BRIDGE =====================
+    // ===================== PUBLIC ENTRY / EXIT API =====================
     function enter(country, realLng, realLat, initialZoom256 = 5.4, smoothDive = false, diveTargetZoom256 = 15.1) {
       activeCountry = country;
       activeBlockId = country ? country.b : "middle_east";
@@ -1379,32 +1528,9 @@
       document.body.classList.add("city-mode");
       layer.classList.add("active");
       layer.style.opacity = "1";
-
-      if (!ensureMap(realLng, realLat, startMz)) {
-        syncCityUi();
-        return;
-      }
-
-      map.resize();
-      isProgrammaticMove = true;
-      map.jumpTo({ center: [realLng, realLat], zoom: startMz, pitch: 0, bearing: 0 });
-      if (mapLoaded) applyPlateDataToMap();
-
-      if (smoothDive) {
-        const destLng = focusedCity ? focusedCity.lng : realLng;
-        const destLat = focusedCity ? focusedCity.lat : realLat;
-        setTimeout(() => {
-          if (!state.cityMode || !map) return;
-          flyMapTo(destLng, destLat, targetMz, pitch3D ? 46 : 0, 1300);
-          if (focusedCity) {
-            const cr = getCrisisForCity(focusedCity);
-            callbacks.toast?.(`🏙️ ${focusedCity.name} · ${cr.badge} — ${cr.desc}`);
-          }
-        }, 60);
-      } else {
-        setTimeout(() => { isProgrammaticMove = false; }, 120);
-      }
       syncCityUi();
+
+      ensureMapAsync(realLng, realLat, startMz, smoothDive, targetMz);
     }
 
     function exitToMatchingGlobe(flyOutToSpace = false) {

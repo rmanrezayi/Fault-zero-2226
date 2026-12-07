@@ -1,6 +1,6 @@
 (() => {
   "use strict";
-  try { window.Telegram?.WebApp?.ready?.(); window.Telegram?.WebApp?.expand?.(); } catch {}
+  try { window.Telegram?.WebApp?.ready?.(); window.Telegram?.WebApp?.expand?.(); window.Telegram?.WebApp?.disableVerticalSwipes?.(); } catch {}
 
   const FZ = window.FZ = window.FZ || {};
   const { COUNTRIES, BLOCKS, META_FA, PROFILES, RULES } = window.FZ_DATA;
@@ -359,7 +359,7 @@
     closePopover();
     const pt = FZ.CAP_COORDS[c.id] || c.c;
     // Smooth Google-Earth dive: starts at country level (z=6.2) and glides into streets & buildings (z=15.4)!
-    cityZoom.enter(c, pt[0], pt[1], 6.4, true, 15.0);
+    cityZoom.enter(c, pt[0], pt[1], 6.2, true, 15.1);
   }
 
   // اتصال دکمه‌ها

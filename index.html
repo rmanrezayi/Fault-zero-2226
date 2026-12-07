@@ -5,23 +5,27 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
 <meta name="theme-color" content="#020810" />
 <title>گُسَلِ صفر · FAULT ZERO : 2226</title>
-<link rel="stylesheet" href="./styles/main.css?v=6" />
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+<link rel="stylesheet" href="./styles/main.css?v=7" />
 </head>
 <body>
 
 <canvas id="globeCanvas"></canvas>
 
-<!-- لایه زوم عمیق شهری تا سطح خیابان‌ها و ساختمان‌ها (Zoom 11..18 — صفر API Key) -->
+<!-- لایه نقشه وکتوری واقعی ۲۲۲۶ (MapLibre GL JS + OpenFreeMap بدون عکس و بدون API Key) -->
 <section id="cityZoomLayer">
-  <canvas id="cityCanvas"></canvas>
+  <div id="maplibreContainer"></div>
+  <canvas id="cityFxCanvas"></canvas>
+
   <div class="city-top-bar">
     <div class="city-chip" id="cityStatusChip">
-      <span id="cityChipTitle">🏝️ نقشه آخرالزمانی ۲۲۲۶</span>
+      <span id="cityChipTitle">🏝️ نقشه وکتوری ۲۲۲۶</span>
       <span class="crisis-pill crit" id="cityCrisisBadge">🚨 بحرانی</span>
       <small id="cityZoomVal">زوم 15/18</small>
     </div>
     <div class="city-controls">
       <button type="button" class="city-ctrl-btn build-toggle" id="cityBuildToggle">🏗️ ساخت‌وساز</button>
+      <button type="button" class="city-ctrl-btn" id="cityPitchBtn" title="نمای سه‌بعدی ساختمان‌های واقعی">📐 3D</button>
       <button type="button" class="city-ctrl-btn" id="cityThemeBtn">☀️ روز غبارآلود</button>
       <button type="button" class="city-ctrl-btn" id="cityZoomIn">＋</button>
       <button type="button" class="city-ctrl-btn" id="cityZoomOut">－</button>
@@ -29,15 +33,40 @@
     </div>
   </div>
 
-  <!-- نوار ساخت‌وساز و آبادانی شهرهای ۲۲۲۶ -->
+  <!-- پنجره بازشوی Liquid Glass دانستنی‌ها و تاریخچه بناها و عوارض طبیعی -->
+  <aside id="landmarkPopover" class="place-top">
+    <div class="lg-tail"></div>
+    <div class="lg-head">
+      <div>
+        <div class="lg-title" id="lmName">—</div>
+        <div class="lg-sub">
+          <span id="lmOrig">—</span>
+          <span class="lg-badge" id="lmStatusBadge">—</span>
+        </div>
+      </div>
+      <button type="button" class="lg-close" id="lmClose">×</button>
+    </div>
+    <div class="lm-fate" id="lmFate">—</div>
+    <div class="lg-grid">
+      <div class="lg-cell"><small>سازنده / خاستگاه</small><span class="val" id="lmBuilder">—</span></div>
+      <div class="lg-cell"><small>قدمت / سال ساخت</small><span class="val" id="lmEra">—</span></div>
+      <div class="lg-cell full"><small>دلیل ساخت یا اهمیت جغرافیایی</small><span class="val" id="lmPurpose">—</span></div>
+    </div>
+    <div class="lm-fact-box">
+      <strong>💡 دانستنی آموزشی:</strong>
+      <span id="lmFact">—</span>
+    </div>
+  </aside>
+
+  <!-- نوار ساخت‌وساز و آبادانی روی نقشه واقعی شهرهای ۲۲۲۶ -->
   <div id="cityBuildBar" class="hidden">
     <div class="build-head">
       <div class="build-city-meta">
-        <strong id="buildCityName">تهران (دژِ البرز)</strong>
-        <span id="buildRecoveryTxt">آبادانی ۱۸٪ · وضعیت بحرانی</span>
+        <strong id="buildCityName">تهران</strong>
+        <span id="buildRecoveryTxt">آبادانی ۱۸٪ · بحرانی</span>
       </div>
       <div class="build-prog-wrap"><div class="build-prog-fill" id="buildProgFill" style="width:18%"></div></div>
-      <span class="build-hint" id="buildToolHint">ابزار انتخاب کن و روی بلوک‌های شهر کلیک کن</span>
+      <span class="build-hint" id="buildToolHint">ابزار انتخاب کن و روی هر نقطه از شهر کلیک کن</span>
     </div>
     <div class="build-tools" id="buildToolsRow">
       <button type="button" class="btool active" data-tool="pan"><span class="bi">✋</span><span>حرکت</span><small>بررسی</small></button>
@@ -112,10 +141,10 @@
 
   <div id="cassandraBar" title="کلیک برای باز کردن پروتکل تخت و فیوزها">
     <strong>📡 پالس کاساندرا (فیوز ۷ روزه):</strong>
-    <span id="cassandraText">۱۴ قطعه‌قاره در سراسر زمین پراکنده شدند — با زوم عمیق روی هر کشور وارد بافت شهری و ساختمان‌ها شو!</span>
+    <span id="cassandraText">۱۴ قطعه‌قاره در وضعیت بحرانی ۲۲۲۶ هستند — روی شهرها و بناهای تاریخی زوم و کلیک کن!</span>
   </div>
 
-  <button type="button" id="cityQuickBtn" title="زوم عمیق به بافت شهری و ساختمان‌ها">🏙️</button>
+  <button type="button" id="cityQuickBtn" title="ورود مستقیم به نقشه واقعی و بافت شهری ۲۲۲۶">🏙️</button>
   <button type="button" id="globeViewBtn" title="نمای کلی کره‌ی زمین">🌍</button>
   <button type="button" id="locateBtn" title="موقعیت من (پرواز به کشور خودت)">
     <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -173,12 +202,14 @@
 
 <div id="toast"></div>
 
-<script src="./data/world-data.js?v=6" defer></script>
-<script src="./data/rules-data.js?v=6" defer></script>
-<script src="./src/globe.js?v=6" defer></script>
-<script src="./src/city-zoom.js?v=6" defer></script>
-<script src="./src/diplomacy.js?v=6" defer></script>
-<script src="./src/disasters.js?v=6" defer></script>
-<script src="./src/main.js?v=6" defer></script>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" defer></script>
+<script src="./data/world-data.js?v=7" defer></script>
+<script src="./data/world-landmarks.js?v=7" defer></script>
+<script src="./data/rules-data.js?v=7" defer></script>
+<script src="./src/globe.js?v=7" defer></script>
+<script src="./src/city-zoom.js?v=7" defer></script>
+<script src="./src/diplomacy.js?v=7" defer></script>
+<script src="./src/disasters.js?v=7" defer></script>
+<script src="./src/main.js?v=7" defer></script>
 </body>
 </html>

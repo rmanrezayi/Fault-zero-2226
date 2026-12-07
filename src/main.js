@@ -97,6 +97,12 @@
     $("vDay").textContent = `${fa(state.day)}/۱۰۰`;
     $("vAlive").textContent = fa(state.aliveCount);
     $("vGd").textContent = state.gd.toFixed(1);
+    const setBar = (id, val, max) => { const el = $(id); if (el) el.style.width = `${Math.max(4, Math.min(100, (val / max) * 100)).toFixed(0)}%`; };
+    setBar("bSb", state.sb, 180);
+    setBar("bAqua", state.aqua, 150);
+    setBar("bEnergy", state.energy, 150);
+    setBar("bCompute", state.compute, 50);
+    setBar("bCoh", state.cohesion, 100);
   }
 
   function getCountryCurrentCenter(isoId, p = state.driftP) {
@@ -335,7 +341,13 @@
     }
   });
 
-  const helpers = { toast, setCassandra, syncHud, getProfile };
+  const helpers = {
+    toast, setCassandra, syncHud, getProfile,
+    flyToLandmark: (lm) => {
+      closePopover();
+      cityZoom.flyToLandmark(lm);
+    }
+  };
 
   function launchRecon() {
     const c = state.selectedCountry;
@@ -392,12 +404,17 @@
   };
 
   $("dockHome").onclick = () => $("locateBtn").click();
-  $("dockCity").onclick = () => zoomIntoCountryCity(state.selectedCountry || COUNTRIES.find(x => x.id === state.homeId));
+  $("dockCity").onclick = () => {
+    if (state.cityMode) cityZoom.toggleBuildDrawer();
+    else zoomIntoCountryCity(state.selectedCountry || COUNTRIES.find(x => x.id === state.homeId));
+  };
   $("dockTable").onclick = () => FZ.openDoomsdayTable(state, state.selectedCountry ? getProfile(state.selectedCountry).name : "شورای منطقه‌ای", helpers);
   $("dockArsenal").onclick = () => FZ.openArsenalModal(state, state.selectedCountry, helpers);
   $("dockThrone").onclick = () => FZ.openThroneModal(state, helpers);
+  $("dockCodex").onclick = () => FZ.openCodexModal(state, helpers);
   $("cassandraBar").onclick = () => FZ.openThroneModal(state, helpers);
   $("modalClose").onclick = () => $("modal").classList.remove("open");
+  const mtc = $("modalTopClose"); if (mtc) mtc.onclick = () => $("modal").classList.remove("open");
 
   syncHud();
   syncClocks();

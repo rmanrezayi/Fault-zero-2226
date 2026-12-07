@@ -3,37 +3,44 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
-<meta name="theme-color" content="#020810" />
+<meta name="theme-color" content="#030911" />
 <title>گُسَلِ صفر · FAULT ZERO : 2226</title>
-<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css?v=71" />
-<link rel="stylesheet" href="./styles/main.css?v=71" />
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+<link rel="stylesheet" href="./styles/main.css?v=8" />
 </head>
 <body>
 
 <canvas id="globeCanvas"></canvas>
 
-<!-- لایه نقشه وکتوری واقعی ۲۲۲۶ (MapLibre GL JS + OpenFreeMap بدون عکس و بدون API Key) -->
+<!-- لایه نقشه وکتوری سه‌بعدی ۲۲۲۶ (Protomaps + OpenMapTiles Dual-Schema + بوم انیمیشن تاکتیکی) -->
 <section id="cityZoomLayer">
   <div id="maplibreContainer"></div>
   <canvas id="cityFxCanvas"></canvas>
 
-  <div class="city-top-bar">
-    <div class="city-chip" id="cityStatusChip">
-      <span id="cityChipTitle">🏝️ نقشه وکتوری ۲۲۲۶</span>
-      <span class="crisis-pill crit" id="cityCrisisBadge">🚨 بحرانی</span>
-      <small id="cityZoomVal">زوم 15/18</small>
+  <!-- تله‌متری یکپارچهٔ شهر و وضعیت بحران (فقط یک نوار باریک بدون تداخل) -->
+  <div id="cityStatusBanner">
+    <div class="csb-main">
+      <div class="csb-title-row">
+        <span class="csb-dot"></span>
+        <strong id="cityChipTitle">تهران</strong>
+        <span class="crisis-pill crit" id="cityCrisisBadge">🌋 گسل مشا و فرونشست</span>
+      </div>
+      <div class="csb-meta-row">
+        <span id="cityProviderLbl">وکتوری ۳D</span>
+        <span class="csb-sep">·</span>
+        <span id="cityZoomVal">زوم 15.0/18</span>
+        <span class="csb-sep">·</span>
+        <span id="buildRecoveryTxt">آبادانی ۱۴٪</span>
+      </div>
+      <div class="csb-prog"><div class="csb-prog-fill" id="buildProgFill" style="width:14%"></div></div>
     </div>
-    <div class="city-controls">
-      <button type="button" class="city-ctrl-btn build-toggle" id="cityBuildToggle">🏗️ ساخت‌وساز</button>
-      <button type="button" class="city-ctrl-btn" id="cityPitchBtn" title="نمای سه‌بعدی ساختمان‌های واقعی">📐 3D</button>
-      <button type="button" class="city-ctrl-btn" id="cityThemeBtn">☀️ روز غبارآلود</button>
-      <button type="button" class="city-ctrl-btn" id="cityZoomIn">＋</button>
-      <button type="button" class="city-ctrl-btn" id="cityZoomOut">－</button>
-      <button type="button" class="city-ctrl-btn primary" id="exitCityBtn">🌍 کره</button>
-    </div>
+    <button type="button" class="csb-build-btn" id="cityBuildToggle" title="باز کردن کشوی ساخت‌وساز ۲۲۲۶">
+      <span>🏗️</span>
+      <span>ساخت‌وساز</span>
+    </button>
   </div>
 
-  <!-- پنجره بازشوی Liquid Glass دانستنی‌ها و تاریخچه بناها و عوارض طبیعی -->
+  <!-- پنجره بازشوی Liquid Glass تاریخچه و دانستنی اثر (باز با کلیک مستقیم روی کوه، برج یا خرابه) -->
   <aside id="landmarkPopover" class="place-top">
     <div class="lg-tail"></div>
     <div class="lg-head">
@@ -58,25 +65,25 @@
     </div>
   </aside>
 
-  <!-- نوار ساخت‌وساز و آبادانی روی نقشه واقعی شهرهای ۲۲۲۶ -->
+  <!-- کشوی ساخت‌وساز و آبادانی ۲۲۲۶ (فقط در صورت فعال‌سازی باز می‌شود تا جلوی نقشه را نگیرد) -->
   <div id="cityBuildBar" class="hidden">
     <div class="build-head">
       <div class="build-city-meta">
+        <span class="build-tag">BLUEPRINTS · 2226</span>
         <strong id="buildCityName">تهران</strong>
-        <span id="buildRecoveryTxt">آبادانی ۱۸٪ · بحرانی</span>
       </div>
-      <div class="build-prog-wrap"><div class="build-prog-fill" id="buildProgFill" style="width:18%"></div></div>
-      <span class="build-hint" id="buildToolHint">ابزار انتخاب کن و روی هر نقطه از شهر کلیک کن</span>
+      <span class="build-hint" id="buildToolHint">یک سازه انتخاب کن و روی هر نقطه از شهر کلیک کن</span>
+      <button type="button" class="build-close-btn" id="cityBuildClose" title="بستن کشوی ساخت‌وساز">✕</button>
     </div>
     <div class="build-tools" id="buildToolsRow">
-      <button type="button" class="btool active" data-tool="pan"><span class="bi">✋</span><span>حرکت</span><small>بررسی</small></button>
-      <button type="button" class="btool clear-btn" data-tool="clear"><span class="bi">🧹</span><span>پاکسازی</span><small>+۵ 🏛️</small></button>
-      <button type="button" class="btool" data-tool="water"><span class="bi">💧</span><span>قنات عمق</span><small>۱۵ 🏛️</small></button>
-      <button type="button" class="btool" data-tool="power"><span class="bi">⚡</span><span>ژئوترمال</span><small>۱۸ 🏛️</small></button>
-      <button type="button" class="btool" data-tool="housing"><span class="bi">🏘️</span><span>مسکن نو</span><small>۲۰ 🏛️</small></button>
-      <button type="button" class="btool" data-tool="farm"><span class="bi">🌿</span><span>گلخانه</span><small>۱۶ 🏛️</small></button>
-      <button type="button" class="btool" data-tool="defense"><span class="bi">🛡️</span><span>فارادی</span><small>۲۲ 🏛️</small></button>
-      <button type="button" class="btool" data-tool="depot"><span class="bi">🚚</span><span>کاروان</span><small>۱۲ 🏛️</small></button>
+      <button type="button" class="btool active" data-tool="pan"><span class="bi">✋</span><span>بررسی</span><small>حرکت</small></button>
+      <button type="button" class="btool clear-btn" data-tool="clear"><span class="bi">🧹</span><span>پاکسازی</span><small>+۵ SB</small></button>
+      <button type="button" class="btool" data-tool="water"><span class="bi">💧</span><span>قنات عمق</span><small>۱۵ SB</small></button>
+      <button type="button" class="btool" data-tool="power"><span class="bi">⚡</span><span>ژئوترمال</span><small>۱۸ SB</small></button>
+      <button type="button" class="btool" data-tool="housing"><span class="bi">🏘️</span><span>مسکن نو</span><small>۲۰ SB</small></button>
+      <button type="button" class="btool" data-tool="farm"><span class="bi">🌿</span><span>گلخانه</span><small>۱۶ SB</small></button>
+      <button type="button" class="btool" data-tool="defense"><span class="bi">🛡️</span><span>فارادی</span><small>۲۲ SB</small></button>
+      <button type="button" class="btool" data-tool="depot"><span class="bi">🚚</span><span>کاروان</span><small>۱۲ SB</small></button>
     </div>
   </div>
 </section>
@@ -86,7 +93,8 @@
   <div class="intro-top">
     <div class="era-badge"><span class="era-dot"></span><span>دسامبر ۲۰۲۶ · کره‌ی واقعی زمین (پیش از جدایش قاره‌ها)</span></div>
     <h1 class="intro-title">گُسَلِ صفر</h1>
-    <p class="intro-sub">زمینِ ۲۰۲۶ هنوز یکپارچه است. دکمهٔ زیر را بزن تا در <b>۵ ثانیه</b> جدایش ۱۴ قطعه‌قاره و قفل شدن مدار زیر قفس کسلر را ببینی و وارد فصل <b>۱۰۰ روزه</b> با قانون <b>«تنها ۱ برنده»</b> شوی.</p>
+    <div class="intro-en">FAULT ZERO : 2226</div>
+    <p class="intro-sub">زمینِ ۲۰۲۶ هنوز یکپارچه است. دکمهٔ زیر را بزن تا در <b>۵ ثانیه</b> جدایش ۱۴ قطعه‌قاره و قفل شدن مدار زیر قفس کسلر را ببینی و فرماندهی فصل <b>۱۰۰ روزه</b> با قانون <b>«تنها ۱ برنده»</b> را آغاز کنی.</p>
   </div>
   <div class="intro-bottom">
     <div class="country-pick-row">
@@ -94,24 +102,24 @@
       <select id="homeSelect" class="country-select">
         <option value="IRN" selected>ایران (نگهبان فلات سوخته · تهران)</option>
         <option value="TUR">ترکیه (دروازه‌بان آناتولی · آنکارا)</option>
-        <option value="DEU">آلمان (ماشین صنعتی راین · لایپزیگ)</option>
-        <option value="USA">ایالات متحده (اتحاد بازماندگان · دنور)</option>
-        <option value="CHN">چین (امپراتوری شبکه‌های خاموش · شی‌آن)</option>
+        <option value="DEU">آلمان (ماشین صنعتی راین · برلین)</option>
+        <option value="USA">ایالات متحده (اتحاد بازماندگان · نیویورک)</option>
+        <option value="CHN">چین (امپراتوری شبکه‌های خاموش · پکن)</option>
         <option value="RUS">روسیه (اتحاد سپر یخی · مسکو)</option>
-        <option value="JPN">ژاپن (مجمع‌الجزایر مدار بسته · کیوتو)</option>
+        <option value="JPN">ژاپن (مجمع‌الجزایر مدار بسته · توکیو)</option>
         <option value="ETH">اتیوپی (دژ مرتفع آفریقا · آدیس‌آبابا)</option>
-        <option value="IND">هند (اتحادیه خورشید و جمعیت · ناگپور)</option>
-        <option value="BRA">برزیل (جمهوری سبز آخرین جنگل · برازیلیا)</option>
+        <option value="IND">هند (اتحادیه خورشید و جمعیت · دهلی)</option>
+        <option value="BRA">برزیل (جمهوری سبز آخرین جنگل · ریودوژانیرو)</option>
       </select>
     </div>
-    <button type="button" class="start-btn" id="startCollapseBtn">⚡ آغاز جدایش قاره‌ها و ورود به ۲۲۲۶ (۵ ثانیه)</button>
+    <button type="button" class="start-btn" id="startCollapseBtn">⚡ آغاز جدایش قاره‌ها و ورود به ۲۲۲۶</button>
     <div class="rule-foot">فصل ۱۰۰ روزه · پروتکل تخت · ۱۲ فاجعه فراتر از اتم · میز مذاکره آخرالزمانی · <b>تنها ۱ برنده</b></div>
   </div>
 </section>
 
 <!-- HUD انیمیشن ۵ ثانیه‌ای -->
 <section id="collapseHud">
-  <div class="era-badge" style="border-color:rgba(244,93,93,0.68);color:#fecaca"><span class="era-dot danger"></span><span>در حال شکافتن ۱۴ قطعه‌قاره و قفل شدن مدار زمین...</span></div>
+  <div class="era-badge danger-badge"><span class="era-dot danger"></span><span>در حال شکافتن ۱۴ قطعه‌قاره و قفل شدن مدار زمین...</span></div>
   <div class="year-counter" id="yearCounter">2026</div>
   <div class="collapse-wire">
     <div class="collapse-tag" id="collapseTag">آذر ۱۴۰۵ · نقطه صفر</div>
@@ -120,38 +128,84 @@
   </div>
 </section>
 
-<!-- HUD بازی ۲۲۲۶ -->
+<!-- ================= AAA GRAND-STRATEGY COMMAND DECK HUD (v8) ================= -->
 <section id="gameHud">
-  <header id="topBar">
-    <div class="hud-group">
-      <div class="pill sb" title="بودجه حاکمیت (SB)">🏛️ <b id="vSb">100</b></div>
-      <div class="pill aqua" title="آب شیرین (Aqua)">💧 <b id="vAqua">100</b></div>
-      <div class="pill energy" title="انرژی عمق (Geo-Watts)">⚡ <b id="vEnergy">100</b></div>
-      <div class="pill compute" title="توان پردازش (Compute)">🧠 <b id="vCompute">18</b></div>
-      <div class="pill coh" title="انسجام (در ۰ کشور حذف می‌شود)">🛡️ <b id="vCoh">100</b></div>
+  <!-- نوار فرماندهی یکپارچه بالا (الهام از Frostpunk / Stellaris / Ixion) -->
+  <header id="cmdTopDeck">
+    <div class="cmd-res-bank">
+      <div class="res-cell sb" title="بودجه حاکمیت (SB)">
+        <span class="rc-ic">🏛️</span>
+        <div class="rc-body"><small>بودجه</small><b id="vSb">100</b></div>
+        <i class="rc-bar"><em id="bSb" style="width:55%"></em></i>
+      </div>
+      <div class="res-cell aqua" title="آب شیرین (Aqua)">
+        <span class="rc-ic">💧</span>
+        <div class="rc-body"><small>آب</small><b id="vAqua">100</b></div>
+        <i class="rc-bar"><em id="bAqua" style="width:65%"></em></i>
+      </div>
+      <div class="res-cell energy" title="انرژی عمق (Geo-Watts)">
+        <span class="rc-ic">⚡</span>
+        <div class="rc-body"><small>انرژی</small><b id="vEnergy">100</b></div>
+        <i class="rc-bar"><em id="bEnergy" style="width:65%"></em></i>
+      </div>
+      <div class="res-cell compute" title="توان پردازش (Compute)">
+        <span class="rc-ic">🧠</span>
+        <div class="rc-body"><small>پردازش</small><b id="vCompute">18</b></div>
+        <i class="rc-bar"><em id="bCompute" style="width:36%"></em></i>
+      </div>
+      <div class="res-cell coh" title="انسجام ملی (در ۰ کشور حذف می‌شود)">
+        <span class="rc-ic">🛡️</span>
+        <div class="rc-body"><small>انسجام</small><b id="vCoh">100</b></div>
+        <i class="rc-bar"><em id="bCoh" style="width:100%"></em></i>
+      </div>
     </div>
-    <div class="hud-group">
-      <div class="pill day" title="روز فصل ۱۰۰ روزه">📅 روز <b id="vDay">1/100</b></div>
-      <div class="pill gd" title="بدهی سیاره (GD) و تعداد بازماندگان">🔥 GD:<b id="vGd">25.0</b> · 👑<b id="vAlive">177</b></div>
-      <div class="pill tehran">🕒 <b id="vTehran">--:--:--</b></div>
-      <button type="button" class="hud-btn tick" id="nextDayBtn" title="شبیه‌سازی گذر ۱ روز (تست فیوز و تخت)">⏭ روز بعد</button>
-      <button type="button" class="hud-btn gold" id="replayIntroBtn" title="تکرار انیمیشن ۵ ثانیه‌ای">↺ ۲۰۲۶</button>
+
+    <div class="cmd-chrono-core">
+      <div class="chrono-stat">
+        <small>فصل ۱۰۰ روزه</small>
+        <strong>روز <b id="vDay">1/100</b></strong>
+      </div>
+      <div class="chrono-divider"></div>
+      <div class="chrono-stat danger">
+        <small>بدهی سیاره</small>
+        <strong>🔥 <b id="vGd">25.0</b></strong>
+      </div>
+      <div class="chrono-divider"></div>
+      <div class="chrono-stat">
+        <small>بازماندگان</small>
+        <strong>👑 <b id="vAlive">177</b></strong>
+      </div>
+      <div class="chrono-divider hide-sm"></div>
+      <div class="chrono-stat clock hide-sm">
+        <small>تهران</small>
+        <strong id="vTehran">--:--:--</strong>
+      </div>
+      <button type="button" class="cmd-advance-btn" id="nextDayBtn" title="پیشروی ۱ روز در فصل ۱۰۰ روزه">
+        <span>⏭</span><span>روز بعد</span>
+      </button>
+      <button type="button" class="cmd-mini-btn" id="replayIntroBtn" title="پخش مجدد جدایش ۲۰۲۶">↺</button>
     </div>
   </header>
 
+  <!-- نوار سیگنال کاساندرا-باسیلیک (جمع‌وجور و غیرمزاحم) -->
   <div id="cassandraBar" title="کلیک برای باز کردن پروتکل تخت و فیوزها">
-    <strong>📡 پالس کاساندرا (فیوز ۷ روزه):</strong>
-    <span id="cassandraText">۱۴ قطعه‌قاره در وضعیت بحرانی ۲۲۲۶ هستند — روی شهرها و بناهای تاریخی زوم و کلیک کن!</span>
+    <span class="cas-pulse"></span>
+    <strong>کاساندرا:</strong>
+    <span id="cassandraText">۱۴ قطعه‌قاره در وضعیت بحرانی ۲۲۲۶ هستند — روی شهرها زوم کن یا روی خرابه‌ها و قله‌ها کلیک کن.</span>
   </div>
 
-  <button type="button" id="cityQuickBtn" title="ورود مستقیم به نقشه واقعی و بافت شهری ۲۲۲۶">🏙️</button>
-  <button type="button" id="globeViewBtn" title="نمای کلی کره‌ی زمین">🌍</button>
-  <button type="button" id="locateBtn" title="موقعیت من (پرواز به کشور خودت)">
-    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-      <circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/>
-      <line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/>
-    </svg>
-  </button>
+  <!-- ریل عمودی ابزارهای نقشه در لبه چپ صفحه (بدون هم‌پوشانی با منوهای بالا و پایین) -->
+  <aside id="tacticalRail">
+    <button type="button" class="rail-btn accent" id="locateBtn" title="پرواز به کشور من">🎯</button>
+    <button type="button" class="rail-btn gold" id="cityQuickBtn" title="ورود به نمای سه‌بعدی شهر">🏙️</button>
+    <button type="button" class="rail-btn" id="globeViewBtn" title="بازگشت به نمای کره زمین">🌍</button>
+    <div class="rail-sep city-only-ctrl"></div>
+    <button type="button" class="rail-btn city-only-ctrl on" id="cityPitchBtn" title="تغییر زاویه سه‌بعدی / دوبعدی">3D</button>
+    <button type="button" class="rail-btn city-only-ctrl" id="cityThemeBtn" title="نور شب تاکتیکی / روز غبارآلود">☀️</button>
+    <button type="button" class="rail-btn city-only-ctrl" id="cityZoomIn" title="بزرگ‌نمایی">＋</button>
+    <button type="button" class="rail-btn city-only-ctrl" id="cityZoomOut" title="کوچک‌نمایی">－</button>
+    <button type="button" class="rail-btn city-only-ctrl primary-rail" id="exitCityBtn" title="خروج به کره زمین">↩</button>
+  </aside>
 
   <!-- پنجره Liquid Glass با تیزی اشاره‌گر به کشور -->
   <aside id="countryPopover" class="place-top">
@@ -182,34 +236,58 @@
     </div>
   </aside>
 
+  <!-- کنسول فرماندهی ۶ ماژولهٔ پایین (طراحی تاکتیکی با گوشه‌های برش‌خورده) -->
   <nav id="bottomDock">
-    <button type="button" class="dock-btn" id="dockHome"><span class="ic">🏛️</span><span>کشور من</span></button>
-    <button type="button" class="dock-btn" id="dockCity"><span class="ic">🏙️</span><span>بافت شهری</span></button>
-    <button type="button" class="dock-btn" id="dockTable"><span class="ic">🤝</span><span>میز مذاکره</span></button>
-    <button type="button" class="dock-btn danger-btn" id="dockArsenal"><span class="ic">☢️</span><span>۱۲ فاجعه</span></button>
-    <button type="button" class="dock-btn" id="dockThrone"><span class="ic">👑</span><span>پروتکل تخت</span></button>
+    <button type="button" class="cmd-btn" id="dockHome">
+      <span class="cb-ic">🏛️</span>
+      <span class="cb-lbl">قلمرو من</span>
+    </button>
+    <button type="button" class="cmd-btn" id="dockCity">
+      <span class="cb-ic">🏗️</span>
+      <span class="cb-lbl">شهر و ساخت</span>
+    </button>
+    <button type="button" class="cmd-btn" id="dockTable">
+      <span class="cb-ic">🤝</span>
+      <span class="cb-lbl">میز مذاکره</span>
+    </button>
+    <button type="button" class="cmd-btn hazard" id="dockArsenal">
+      <span class="cb-ic">☢️</span>
+      <span class="cb-lbl">۱۲ فاجعه</span>
+    </button>
+    <button type="button" class="cmd-btn gold-mod" id="dockThrone">
+      <span class="cb-ic">👑</span>
+      <span class="cb-lbl">پروتکل تخت</span>
+    </button>
+    <button type="button" class="cmd-btn codex-mod" id="dockCodex">
+      <span class="cb-ic">📖</span>
+      <span class="cb-lbl">دانستنی‌ها</span>
+    </button>
   </nav>
 </section>
 
 <div class="modal" id="modal">
   <div class="modal-box">
-    <h2 id="modalTitle">عنوان</h2>
+    <div class="modal-header-bar">
+      <h2 id="modalTitle">عنوان</h2>
+      <button type="button" class="modal-x-btn" id="modalTopClose">✕</button>
+    </div>
     <p class="modal-sub" id="modalSub"></p>
     <div class="deal-list" id="modalBody"></div>
-    <button type="button" class="close-modal-btn" id="modalClose">بستن</button>
+    <button type="button" class="close-modal-btn" id="modalClose">بستن پنل</button>
   </div>
 </div>
 
 <div id="toast"></div>
 
-<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js?v=71" defer></script>
-<script src="./data/world-data.js?v=71" defer></script>
-<script src="./data/world-landmarks.js?v=71" defer></script>
-<script src="./data/rules-data.js?v=71" defer></script>
-<script src="./src/globe.js?v=71" defer></script>
-<script src="./src/city-zoom.js?v=71" defer></script>
-<script src="./src/diplomacy.js?v=71" defer></script>
-<script src="./src/disasters.js?v=71" defer></script>
-<script src="./src/main.js?v=71" defer></script>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" defer></script>
+<script src="./data/world-data.js?v=8" defer></script>
+<script src="./data/world-landmarks.js?v=8" defer></script>
+<script src="./data/rules-data.js?v=8" defer></script>
+<script src="./src/globe.js?v=8" defer></script>
+<script src="./src/city-zoom.js?v=8" defer></script>
+<script src="./src/diplomacy.js?v=8" defer></script>
+<script src="./src/disasters.js?v=8" defer></script>
+<script src="./src/codex.js?v=8" defer></script>
+<script src="./src/main.js?v=8" defer></script>
 </body>
 </html>
